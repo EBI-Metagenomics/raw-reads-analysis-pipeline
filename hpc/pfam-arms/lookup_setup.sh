@@ -15,23 +15,27 @@ set -euo pipefail
 : "${BUNDLE:?the bundle directory of lookup-index}"
 [[ -s $BUNDLE/manifest.json ]] || { echo "$BUNDLE/manifest.json is not there" >&2; exit 1; }
 OUT=$PWD/lookup
-SIF=$OUT/kfp-lookup.sif
+TAR=$OUT/kfp-lookup.tar
 mkdir -p "$OUT"
 
-# Published nowhere: built where Docker is, then copied here as a tar, as kfpfam's image is. Rebuilt when
-# the tar is newer, so a re-exported image doesn't leave a stale .sif behind.
-if [[ ! -s $SIF || ( -s $OUT/kfp-lookup.tar && $OUT/kfp-lookup.tar -nt $SIF ) ]]; then
-    if [[ ! -s $OUT/kfp-lookup.tar ]]; then
-        cat >&2 <<MSG
+# Published nowhere: built where Docker is, then copied here as a tar, as kfpfam's image is. Each tar becomes
+# kfp-lookup.<its checksum>.sif, and lookup/kfp-lookup.sif links to the latest: run.sh passes the link's target,
+# so a new image is a new path and Nextflow's -resume runs PFAM_LOOKUP again rather than keeping the old calls.
+if [[ -s $TAR ]]; then
+    SIF=$OUT/kfp-lookup.$(sha256sum < "$TAR" | cut -c 1-12).sif
+    [[ -s $SIF ]] || { rm -f "$SIF.part" && singularity build "$SIF.part" "docker-archive://$TAR"; }
+    [[ -s $SIF ]] || mv "$SIF.part" "$SIF"
+    ln -sfn "$(basename "$SIF")" "$OUT/kfp-lookup.sif"
+elif [[ -s $OUT/kfp-lookup.sif ]]; then
+    SIF=$(realpath "$OUT/kfp-lookup.sif")
+else
+    cat >&2 <<MSG
 no image. Build it where Docker is, from a kmer-functional-profiler checkout, and copy the tar to $OUT:
   docker build --platform linux/amd64 -t kfp-lookup workflows/pfam-anchor/lookup
   docker save kfp-lookup:latest -o kfp-lookup.tar
 Then re-run this script.
 MSG
-        exit 1
-    fi
-    rm -f "$SIF"
-    singularity build "$SIF" "docker-archive://$OUT/kfp-lookup.tar"
+    exit 1
 fi
 
 ln -sfn "$(realpath "$BUNDLE")" "$OUT/bundle"

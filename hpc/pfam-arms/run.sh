@@ -88,10 +88,13 @@ arm() {
 if [[ -s kfpfam/index/top.tidx ]]; then
     kf="--kfpfam_sif $PWD/kfpfam/kfpfam-filter.sif --kfpfam_prep $PWD/kfpfam/prep --kfpfam_index $PWD/kfpfam/index/top.tidx"
     # The bundle must be of the Pfam searched here, or PFAM_LOOKUP stops. Everything before the search is cached.
-    if [[ -s lookup/bundle/manifest.json && -s lookup/kfp-lookup.sif ]]; then
-        kf+=" --pfam_lookup true --pfam_lookup_bundle $(realpath lookup/bundle) --pfam_lookup_sif $PWD/lookup/kfp-lookup.sif"
+    # LOOKUP_SIF: the lookup's image; by default the one lookup/kfp-lookup.sif links to (lookup_setup.sh names each
+    # image by its tar's checksum), so a new image is a new path and -resume runs PFAM_LOOKUP again
+    LOOKUP_SIF=${LOOKUP_SIF:-$(realpath lookup/kfp-lookup.sif 2>/dev/null || true)}
+    if [[ -s lookup/bundle/manifest.json && -s $LOOKUP_SIF ]]; then
+        kf+=" --pfam_lookup true --pfam_lookup_bundle $(realpath lookup/bundle) --pfam_lookup_sif $(realpath "$LOOKUP_SIF")"
     else
-        echo "no lookup/bundle and lookup/kfp-lookup.sif: the kfpfam arm runs without the MGnify lookup" >&2
+        echo "no lookup/bundle, or no lookup image (lookup/kfp-lookup.sif or LOOKUP_SIF): the kfpfam arm runs without the MGnify lookup" >&2
     fi
     PFAM_HMM_DIR=$PWD/kfpfam PFAM_HMM_NAME=Pfam-A.hmm PFAM_NUM_MODELS=$(grep -c '^NAME ' kfpfam/Pfam-A.hmm) \
         arm kfpfam_top -c unchunked_pfam.config $kf --pfam_search_engine kfpfam --pfam_seeded_chunk_reads 10000000

@@ -61,7 +61,9 @@ KFPFAM=<kfpfam, prep-any-hmm> KFP=<kmer-functional-profiler, pfam-anchor> sbatch
 CONFIGS=<pipelines-nextflow-configs checkout> RUN_ARMS=kfpfam_top sbatch run.sh
 ```
 
-`kfpfam_setup.sh` builds top from `lookup/bundle/hmm/Pfam-A.hmm` (or `PFAM_HMM`) into `kfpfam/`, with a copy
+`lookup_setup.sh` names each image by its tar's checksum and links `lookup/kfp-lookup.sif` to the latest, so after a new
+`kfp-lookup.tar` (copy it over the old one and run `lookup_setup.sh` again) a resubmitted `run.sh` runs `PFAM_LOOKUP` again
+instead of reusing the old calls; `LOOKUP_SIF=<image>` picks another. `kfpfam_setup.sh` builds top from `lookup/bundle/hmm/Pfam-A.hmm` (or `PFAM_HMM`) into `kfpfam/`, with a copy
 of that file, which the arm searches. A prep of another file (39.0's, for the old A and B arms) is moved
 to `kfpfam/stale.<date>/`. Top's settings are the pipeline's kfpfam defaults: seeds of shape 10110001 at
 theta 9, bar 15, gate 14.5, HMMER at 21.25 or the model's gapped bar (`prep/gapped.txt`, which
