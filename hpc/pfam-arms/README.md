@@ -85,7 +85,8 @@ proteins no read tells apart), so copy a new `kfp-lookup.tar` and run `lookup_se
   reference: the lookup's candidates and all the members of their groups. It publishes
   `<sample>/function-summary/pfam/<sample>_pfam_map.ref.{faa,json}`.
 - `PFAM_MAP`: DIAMOND `blastx --sensitive -F 15 --top 10`, each mate of the clean (QC'd, decontaminated, unmerged) reads against
-  the sample's reference. It publishes `<sample>_pfam_map.r{1,2}.tsv.gz` in `kfp-pileup call`'s columns (`qseqid sseqid bitscore
+  the sample's reference, in chunks of `--pfam_map_chunk_reads` (10 M pairs; `PFAM_MAP_SPLIT`, seqkit `split2`) after whole samples
+  ran out of 32 GB, joined again per mate by `PFAM_MAP_MERGE`. It publishes `<sample>_pfam_map.r{1,2}.tsv.gz` in `kfp-pileup call`'s columns (`qseqid sseqid bitscore
   qstart qend sstart send qframe btop`), then `pident length`.
 - Cost, measured on the first 2 M pairs of these libraries: 0.5–5.8 CPU-h a million pairs, 12.5–16.6 GB at 16 threads. So the
   Zymo libraries need about 5–50 CPU-h each, and the biomes up to a few hundred.

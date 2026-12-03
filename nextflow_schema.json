@@ -210,6 +210,11 @@
             "default": false,
             "description": "kap map: map every read (each mate) by DIAMOND blastx against the sample's reference, the MGnify proteins its lookup called and all their groups' members. Needs `pfam_lookup` and `pfam_map_release`."
         },
+        "pfam_map_chunk_reads": {
+            "type": "integer",
+            "default": 10000000,
+            "description": "Reads (pairs, for paired libraries) per PFAM_MAP task: each sample is split, mapped chunk by chunk and joined again per mate. 0 or less maps each sample in one task."
+        },
         "pfam_map_release": {
             "type": "string",
             "default": "",

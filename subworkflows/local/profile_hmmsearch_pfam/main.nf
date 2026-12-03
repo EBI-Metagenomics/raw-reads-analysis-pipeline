@@ -20,7 +20,7 @@ workflow PROFILE_HMMSEARCH_PFAM {
     // bounded whatever the library's depth. hmmsearch keeps chunking its ORFs by size below, since
     // it is already spread over the database's chunks.
     ch_reads = reads_fasta
-    if (params.pfam_search_engine in ['nail', 'kfpfam'] && params.pfam_seeded_chunk_reads > 0) {
+    if (params.pfam_search_engine in ['nail', 'kfpfam'] && params.pfam_seeded_chunk_reads.toString().toLong() > 0) {
         ch_reads = reads_fasta
             .splitFasta(by: params.pfam_seeded_chunk_reads, elem: 1, file: true)
             .groupTuple()

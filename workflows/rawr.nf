@@ -26,6 +26,8 @@ include { PFAM_LOOKUP } from '../modules/local/pfam_lookup/main'
 include { PFAM_LOOKUP_MERGE } from '../modules/local/pfam_lookup_merge/main'
 include { PFAM_MAP_REF } from '../modules/local/pfam_map_ref/main'
 include { PFAM_MAP } from '../modules/local/pfam_map/main'
+include { PFAM_MAP_SPLIT } from '../modules/local/pfam_map_split/main'
+include { PFAM_MAP_MERGE } from '../modules/local/pfam_map_merge/main'
 include { PROFILE_HMMSEARCH_PFAM } from '../subworkflows/local/profile_hmmsearch_pfam/main'
 include { samplesheetToList } from 'plugin/nf-schema'
 
@@ -477,11 +479,32 @@ workflow PIPELINE {
                 ch_map_ref = PFAM_MAP_REF.out.faa
                     .flatten()
                     .map { f -> tuple(f.baseName, f) }
-                PFAM_MAP(
-                    clean_reads
-                        .map { meta, reads -> tuple(meta.id, meta, reads) }
-                        .join(ch_map_ref)
-                        .map { _id, meta, reads, faa -> tuple(meta, reads, faa) }
+                // chunks of pfam_map_chunk_reads reads (pairs stay together), so a deep library is many bounded tasks;
+                // map_chunk orders them, map_chunks closes each sample's group, and PFAM_MAP_MERGE joins each mate's
+                if (params.pfam_map_chunk_reads.toString().toLong() > 0) {
+                    PFAM_MAP_SPLIT(clean_reads, params.pfam_map_chunk_reads)
+                    ch_versions = ch_versions.mix(PFAM_MAP_SPLIT.out.versions)
+                    ch_map_chunks = PFAM_MAP_SPLIT.out.chunks.flatMap { meta, fs ->
+                        // r1.part_001.fq.gz, r2.part_001.fq.gz: one chunk a part, its mates in order
+                        def parts = (fs instanceof List ? fs : [fs])
+                            .groupBy { f -> f.name.replaceFirst(/^r\d\./, '') }
+                            .sort { kv -> kv.key }
+                        parts.values().withIndex().collect { mates, i ->
+                            tuple(meta.id, meta + [map_chunk: i + 1, map_chunks: parts.size()], mates.sort { f -> f.name })
+                        }
+                    }
+                } else {
+                    ch_map_chunks = clean_reads.map { meta, reads -> tuple(meta.id, meta + [map_chunk: 1, map_chunks: 1], reads) }
+                }
+                ch_map_chunks = ch_map_chunks
+                    .combine(ch_map_ref, by: 0)
+                    .map { _id, meta, reads, faa -> tuple(meta, reads, faa) }
+                PFAM_MAP(ch_map_chunks)
+                PFAM_MAP_MERGE(
+                    PFAM_MAP.out.lines
+                        .map { meta, f -> tuple(groupKey(meta.findAll { k, _v -> !(k in ['map_chunk', 'map_chunks']) }, meta.map_chunks), f) }
+                        .groupTuple()
+                        .map { meta, fs -> tuple(meta.getGroupTarget(), fs.flatten()) }
                 )
                 ch_versions = ch_versions.mix(PFAM_MAP_REF.out.versions, PFAM_MAP.out.versions)
             }
