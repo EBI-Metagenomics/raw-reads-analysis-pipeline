@@ -16,7 +16,9 @@ process PFAM_LOOKUP {
     val margin // and of those, only rows within this of the best column score; 0 for none
 
     output:
-    tuple val(meta), path("${prefix}.reads.parquet"), emit: reads
+    // the calls, and the groups of proteins no read tells apart (.classes.parquet, from bundle-query's
+    // classes, kfp ac56995 on), which PFAM_LOOKUP_MERGE joins and kap map's reference takes whole
+    tuple val(meta), path("${prefix}.{reads,classes}.parquet"), emit: reads
     // a part of several writes only its calls: PFAM_LOOKUP_MERGE writes the profiles and summary from all of them
     tuple val(meta), path("${prefix}.*.tsv"), emit: profiles, optional: true // one per label scheme of the bundle
     tuple val(meta), path("${prefix}.summary.json"), emit: summary, optional: true

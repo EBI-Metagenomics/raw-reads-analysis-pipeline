@@ -10,6 +10,8 @@
 # Submit from this directory: cd hpc/pfam-arms && sbatch run.sh
 # The standard run, kfpfam top with the MGnify lookup (lookup_setup.sh, then kfpfam_setup.sh):
 #   RUN_ARMS=kfpfam_top sbatch run.sh
+# and kap map, every read by DIAMOND against the sample's lookup proteins:
+#   MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh
 # CONFIGS=<pipelines-nextflow-configs checkout>: Codon's config for this pipeline too (its local host, phiX,
 # Rfam and SILVA databases, so nothing is downloaded), under site.config; the work directory stays work/ here.
 # The reads come from ENA's FIRE (--use_fire_download, as B11): samplesheet.csv's paths have no scheme, so
@@ -93,6 +95,11 @@ if [[ -s kfpfam/index/top.tidx ]]; then
     LOOKUP_SIF=${LOOKUP_SIF:-$(realpath lookup/kfp-lookup.sif 2>/dev/null || true)}
     if [[ -s lookup/bundle/manifest.json && -s $LOOKUP_SIF ]]; then
         kf+=" --pfam_lookup true --pfam_lookup_bundle $(realpath lookup/bundle) --pfam_lookup_sif $(realpath "$LOOKUP_SIF")"
+        # kap map (MAP_RELEASE: the MGnify release holding mgy_protein_sequences.parquet): every read by DIAMOND against
+        # its sample's lookup proteins and all their groups' members; the lookup image must be kfp 2026-12-03 or later
+        if [[ -n ${MAP_RELEASE:-} ]]; then
+            kf+=" --pfam_map true --pfam_map_release $MAP_RELEASE"
+        fi
     else
         echo "no lookup/bundle, or no lookup image (lookup/kfp-lookup.sif or LOOKUP_SIF): the kfpfam arm runs without the MGnify lookup" >&2
     fi

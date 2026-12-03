@@ -205,6 +205,16 @@
             "default": "250.MB",
             "description": "A sample's lookup is split into runs of families of about this much of its alignments Parquet, then merged."
         },
+        "pfam_map": {
+            "type": "boolean",
+            "default": false,
+            "description": "kap map: map every read (each mate) by DIAMOND blastx against the sample's reference, the MGnify proteins its lookup called and all their groups' members. Needs `pfam_lookup` and `pfam_map_release`."
+        },
+        "pfam_map_release": {
+            "type": "string",
+            "default": "",
+            "description": "MGnify release directory holding `mgy_protein_sequences.parquet` (or that file), for the references' sequences."
+        },
         "force_download_dbs": {
             "type": "boolean",
             "default": "false"

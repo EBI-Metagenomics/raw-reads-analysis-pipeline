@@ -12,6 +12,7 @@ process PFAM_LOOKUP_MERGE {
 
     output:
     tuple val(meta), path("${prefix}.reads.parquet"), emit: reads
+    tuple val(meta), path("${prefix}.classes.parquet"), emit: classes, optional: true
     tuple val(meta), path("${prefix}.*.tsv"), emit: profiles, optional: true // one per label scheme of the bundle
     tuple val(meta), path("${prefix}.summary.json"), emit: summary
     path "versions.yml", emit: versions
@@ -22,11 +23,12 @@ process PFAM_LOOKUP_MERGE {
     script:
     def script = task.ext.bundle_py ?: '/opt/lookup/bundle.py'
     prefix = task.ext.prefix ?: "${meta.id}_pfam_lookup"
-    // a read's best call may be in another part than its other alignments, so it is chosen here, over all of them
+    // a read's best call may be in another part than its other alignments, so it is chosen here, over all of them;
+    // each part's .classes.parquet sits beside its .reads.parquet, where merge looks for it
     """
     python3 ${script} merge \\
         --bundle ${bundle} \\
-        --parts ${parts} \\
+        --parts parts/*.reads.parquet \\
         --out ${prefix} \\
         --floor ${floor}
 

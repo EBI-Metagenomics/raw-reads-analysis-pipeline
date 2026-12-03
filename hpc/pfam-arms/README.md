@@ -75,6 +75,21 @@ need `pfam_unchunked/Pfam-A.hmm` (or `PFAM_CHUNKS`). `RUN_ARMS` names the arms t
 comparison at the end needs `current`, and is skipped without it. Against `current`, kfpfam_top is a
 different Pfam release (38.1 against the site's), so read its `compare.tsv` rows with that in mind.
 
+### kap map: every read against the lookup's proteins
+
+`MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh` adds the mapping step (`--pfam_map`) to the standard run.
+It needs a lookup image from kmer-functional-profiler 2026-12-03 or later (`bundle.py reference`, and the lookup's groups of
+proteins no read tells apart), so copy a new `kfp-lookup.tar` and run `lookup_setup.sh` first; the lookup then runs again.
+
+- `PFAM_MAP_REF`: one task for the run. It reads the release's `mgy_protein_sequences.parquet` once (about 1 TB) for every sample's
+  reference: the lookup's candidates and all the members of their groups. It publishes
+  `<sample>/function-summary/pfam/<sample>_pfam_map.ref.{faa,json}`.
+- `PFAM_MAP`: DIAMOND `blastx --sensitive -F 15 --top 10`, each mate of the clean (QC'd, decontaminated, unmerged) reads against
+  the sample's reference. It publishes `<sample>_pfam_map.r{1,2}.tsv.gz` in `kfp-pileup call`'s columns (`qseqid sseqid bitscore
+  qstart qend sstart send qframe btop`), then `pident length`.
+- Cost, measured on the first 2 M pairs of these libraries: 0.5–5.8 CPU-h a million pairs, 12.5–16.6 GB at 16 threads. So the
+  Zymo libraries need about 5–50 CPU-h each, and the biomes up to a few hundred.
+
 `PFAM_LOOKUP` stops at the first family of another version than the bundle's. To profile alignments that
 exist already without searching again, use kmer-functional-profiler's `hpc/kfp-ablations/lookup-profile`.
 

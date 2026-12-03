@@ -24,6 +24,8 @@ include { MULTIQC as MULTIQC_RUN } from '../modules/nf-core/multiqc/main'
 include { MULTIQC as MULTIQC_STUDY } from '../modules/nf-core/multiqc/main'
 include { PFAM_LOOKUP } from '../modules/local/pfam_lookup/main'
 include { PFAM_LOOKUP_MERGE } from '../modules/local/pfam_lookup_merge/main'
+include { PFAM_MAP_REF } from '../modules/local/pfam_map_ref/main'
+include { PFAM_MAP } from '../modules/local/pfam_map/main'
 include { PROFILE_HMMSEARCH_PFAM } from '../subworkflows/local/profile_hmmsearch_pfam/main'
 include { samplesheetToList } from 'plugin/nf-schema'
 
@@ -451,11 +453,38 @@ workflow PIPELINE {
                         tuple(groupKey(sample, meta.lookup_parts), reads)
                     }
                     .groupTuple()
-                    .map { key, parts -> tuple(key.getGroupTarget(), parts) },
+                    // each part's calls and, beside them, its groups (.classes.parquet)
+                    .map { key, parts -> tuple(key.getGroupTarget(), parts.flatten()) },
                 lookup_bundle,
                 params.pfam_lookup_floor,
             )
             ch_versions = ch_versions.mix(PFAM_LOOKUP.out.versions, PFAM_LOOKUP_MERGE.out.versions)
+
+            // kap map: each sample's reference (its lookup's candidates and all their groups' members) from one
+            // scan of the release for the whole run, then every read (each mate) against it by DIAMOND
+            if (params.pfam_map.toString().toBoolean()) {
+                if (!params.pfam_map_release) {
+                    error("pfam_map needs pfam_map_release, the MGnify release holding mgy_protein_sequences.parquet.")
+                }
+                PFAM_MAP_REF(
+                    PFAM_LOOKUP_MERGE.out.reads
+                        .mix(PFAM_LOOKUP_MERGE.out.classes)
+                        .map { _meta, f -> f }
+                        .collect(),
+                    params.pfam_map_release,
+                    params.pfam_lookup_floor,
+                )
+                ch_map_ref = PFAM_MAP_REF.out.faa
+                    .flatten()
+                    .map { f -> tuple(f.baseName, f) }
+                PFAM_MAP(
+                    clean_reads
+                        .map { meta, reads -> tuple(meta.id, meta, reads) }
+                        .join(ch_map_ref)
+                        .map { _id, meta, reads, faa -> tuple(meta, reads, faa) }
+                )
+                ch_versions = ch_versions.mix(PFAM_MAP_REF.out.versions, PFAM_MAP.out.versions)
+            }
         }
 
         pfam_out_ch = PROFILE_HMMSEARCH_PFAM.out.profile
