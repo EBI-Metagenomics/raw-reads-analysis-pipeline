@@ -1,152 +1,131 @@
+"""Per-family read counts and HMM coverage from a domtbl of hmmsearch over seqkit-translated reads.
+
+Each read's hits are de-overlapped greedily on the read: best full-sequence E-value first, a hit is
+kept if its alignment shares no nucleotide with one already kept. Rows are hash-partitioned by read
+into temporary files first, so memory scales with one partition, not with the library's depth.
+"""
 import argparse
-import math
-import sys
-import re
 import fileinput
 import json
+import re
+import sys
+import tempfile
+import zlib
 from collections import defaultdict
+from pathlib import Path
 
-parser = argparse.ArgumentParser(description='Parse domain table output from HMMer (`hmmsearch`) to calculate HMM model coverages from metagenomic reads.')
-parser.add_argument('-i', "--input_fp", type=str,
-                    default='-',
-                    help="Input fasta/fastq filepath. Use '-' for STDIN (default).")
-parser.add_argument('-o', "--output_fp", type=str,
-                    default='-',
-                    help="Output TSV filepath. Use '-' for STDOUT (default).")
-parser.add_argument('-s', "--stats_output_fp", type=str,
-                    default='',
-                    help="Output JSON filepath for recording mapping stats.")
+# ponytail: fixed fan-out; a partition holds ~1/64 of the hits, raise it if a sample ever outgrows that
+N_PARTITIONS = 64
 
-args = parser.parse_args()
+# seqkit translate --out-subseqs names: begin/end are read coordinates (1-based, inclusive) that already
+# include the frame's offset. On reverse frames seqkit 2.8 can put begin one base low, so those are
+# anchored on end, which is always the ORF's first codon on the reverse strand.
+NAME_RE = re.compile(r'(.*)_frame=(-?\d+)_begin=(\d+)_end=(\d+)')
 
 
-cols = [
-    'target_name',
-    'target_accession',
-    'tlen',
-    'query_name',
-    'query_accession',
-    'qlen',
-    'overall_evalue',
-    'overall_score',
-    'overall_bias',
-    'domain_n',
-    'domain_total',
-    'domain_c_evalue',
-    'domain_i_evalue',
-    'domain_score',
-    'domain_bias',
-    'hmm_coord_from',
-    'hmm_coord_to',
-    'ali_coord_from',
-    'ali_coord_to',
-    'env_coord_from',
-    'env_coord_to',
-    'acc',
-    'description_of_target',
-]
+def ali_nt_span(frame, begin, end, ali_from, ali_to):
+    """Read nucleotides (1-based, inclusive) under ORF residues ali_from..ali_to."""
+    if frame > 0:
+        return begin + 3 * (ali_from - 1), begin + 3 * ali_to - 1
+    return end - 3 * ali_to + 1, end - 3 * (ali_from - 1)
 
-def extract_from_line(line_dict):
-    d, b, e = int(line_dict['read_frame']), int(line_dict['read_frame_begin']), int(line_dict['read_frame_end'])
-    if d<0:
-        b, e = e, b
 
-    return {
-        'read_frame': (d,b,e),
-        'query_accession': line_dict['query_accession'],
-        'overall_score': float(line_dict['overall_score']),
-        'overall_evalue': float(line_dict['overall_evalue']),
-        'acc': float(line_dict['acc']),
-        'tlen': int(line_dict['tlen']),
-        'qlen': int(line_dict['qlen']),
-        'ali_coord_from': int(line_dict['ali_coord_from']),
-        'ali_coord_to': int(line_dict['ali_coord_to']),
-        'hmm_coord_from': int(line_dict['hmm_coord_from']),
-        'hmm_coord_to': int(line_dict['hmm_coord_to'])
-    }
-
-if __name__ == '__main__':
-    # Parse file
-    read_hits = defaultdict(list)
-    for line in fileinput.input([] if args.input_fp=='-' else args.input_fp):
-        if line[0] == '#':
+def partition(lines, tmpdir):
+    """Write each hit, reduced to the fields used, to the partition its read hashes to."""
+    parts = [open(tmpdir / f'{i}.tsv', 'wt') for i in range(N_PARTITIONS)]
+    for line in lines:
+        if line.startswith('#') or not line.strip():
             continue
-        line_dict = dict(zip(cols, [v.strip() for v in line.strip().split()]))
+        f = line.split(None, 22)
+        m = NAME_RE.fullmatch(f[0])
+        if not m:
+            sys.exit(f'target name has no seqkit _frame=_begin=_end= suffix: {f[0]}')
+        read, frame, begin, end = m[1], int(m[2]), int(m[3]), int(m[4])
+        lo, hi = ali_nt_span(frame, begin, end, int(f[17]), int(f[18]))
+        # read, E-value, i-Evalue, domain score, accession, qlen, hmm from/to, nt span, target
+        parts[zlib.crc32(read.encode()) % N_PARTITIONS].write(
+            f'{read}\t{f[6]}\t{f[12]}\t{f[13]}\t{f[4]}\t{f[5]}\t{f[15]}\t{f[16]}\t{lo}\t{hi}\t{f[0]}\n'
+        )
+    for p in parts:
+        p.close()
 
-        read_header_split = re.findall(r'^(.*?)_frame=(-?\d+)_begin=(\d+)_end=(\d+)\s*$',
-                                       line_dict['target_name'])[0]
-        line_dict['read_name'] = read_header_split[0]
-        line_dict['read_frame'] = read_header_split[1]
-        line_dict['read_frame_begin'] = read_header_split[2]
-        line_dict['read_frame_end'] = read_header_split[3]
 
-        read_hits[line_dict['read_name']].append(extract_from_line(line_dict))
+def deoverlap(hits):
+    """Greedy: best first, keep a hit if its nucleotide span misses every kept one."""
+    # E-value ties are common (all domains of one ORF share it), so break them deterministically
+    hits.sort(key=lambda h: (h[0], h[1], -h[2], h[3], h[9], h[7]))
+    kept = []
+    for h in hits:
+        lo, hi = h[7], h[8]
+        if all(hi < klo or lo > khi for _, _, _, _, _, _, _, klo, khi, _ in kept):
+            kept.append(h)
+    return kept
 
-    top_read_hits = {}
-    for k,vs in read_hits.items():
-        # greedy resolution of overlaps
-        deoverlapped = []
-        ali_coverage = set()
-        for d in sorted(vs, key=lambda x:x['overall_evalue']):
-            phase = int(d['read_frame'][0])
-            direction = -1 if phase<0 else 1
-            phase *= direction
-            start, end = d['read_frame'][1:3]
 
-            m = lambda x: (start-1)+direction*(x-1)*3 + (phase-1)
-            nt_base_idxs = list(range(*list(sorted((m(d['ali_coord_from']), m(d['ali_coord_to']+1))))))
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('-i', '--input_fp', default='-', help="domtbl, '-' for STDIN (default)")
+    ap.add_argument('-o', '--output_fp', default='-', help="output TSV, '-' for STDOUT (default)")
+    ap.add_argument('-s', '--stats_output_fp', default='', help='output JSON of mapping stats')
+    args = ap.parse_args()
 
-            if not any([i in ali_coverage for i in nt_base_idxs]):
-                deoverlapped.append(d)
-                for i in nt_base_idxs:
-                    ali_coverage.add(i)
+    diff = {}  # accession -> coverage difference array over HMM positions 1..qlen
+    read_count = defaultdict(int)
+    reads_mapped = 0
 
-        top_read_hits[k] = list(deoverlapped)
+    with tempfile.TemporaryDirectory(dir='.') as tmp:
+        tmpdir = Path(tmp)
+        with fileinput.input([] if args.input_fp == '-' else args.input_fp) as lines:
+            partition(lines, tmpdir)
 
-    # get hmm coverage and read counts
-    hmm_hits_coverage = {}
-    hmm_hit_count = defaultdict(set)
-    for k,vs in top_read_hits.items():
-        for d in vs:
-            hmm_hit_count[d['query_accession']].add(k)
-            if not d['query_accession'] in hmm_hits_coverage:
-                hmm_hits_coverage[d['query_accession']] = {i+1:0 for i in range(d['qlen'])}
-            for i in range(d['hmm_coord_from'], d['hmm_coord_to']+1):
-                hmm_hits_coverage[d['query_accession']][i] += 1
-    hmm_hit_count = {k:len(vs) for k,vs in hmm_hit_count.items()}
+        for i in range(N_PARTITIONS):
+            path = tmpdir / f'{i}.tsv'
+            by_read = defaultdict(list)
+            with open(path) as fh:
+                for line in fh:
+                    r, ev, iev, sc, acc, qlen, hf, ht, lo, hi, tgt = line.rstrip('\n').split('\t')
+                    by_read[r].append((float(ev), float(iev), float(sc), acc, int(qlen),
+                                       int(hf), int(ht), int(lo), int(hi), tgt))
+            path.unlink()
 
-    # Collect and write
-    hmm_hits_coverage_stats = {}
-    for k,d in hmm_hits_coverage.items():
-        if not len(d)>0:
-            continue
-        depth = sum(list(d.values()))/len(d)
-        breadth = sum([v>0 for _,v in d.items()])/len(d)
+            for hits in by_read.values():
+                kept = deoverlap(hits)
+                reads_mapped += 1
+                for acc in {h[3] for h in kept}:
+                    read_count[acc] += 1
+                for _, _, _, acc, qlen, hf, ht, *_ in kept:
+                    d = diff.get(acc)
+                    if d is None:
+                        d = diff[acc] = [0] * (qlen + 2)
+                    d[hf] += 1
+                    d[ht + 1] -= 1
 
-        depth_ = 709 if depth>709 else depth  # prevents and float overflow with math.exp
-        expected = 1-(1/math.log2(1+math.exp(depth_)))
+    rows = []
+    for acc, d in diff.items():
+        qlen = len(d) - 2
+        total = covered = run = 0
+        for v in d[1:qlen + 1]:
+            run += v
+            total += run
+            covered += run > 0
+        rows.append((acc, read_count[acc], total / qlen, covered / qlen))
+    rows.sort(key=lambda r: (-r[2], r[0]))
 
-        hmm_hits_coverage_stats[k] = {
-            'depth': depth,
-            'breadth': breadth,
-            'count': hmm_hit_count[k],
-            'expected_breadth': expected,
-            'ratio': breadth/expected,
-        }
-
-    outfile = sys.stdout if args.output_fp=='-' else open(args.output_fp, 'wt')
-    outfile.write(f"# function\tread_count\tcoverage_depth\tcoverage_breadth\n")
-    for k,d in sorted(hmm_hits_coverage_stats.items(), key=lambda x:-x[1]['depth']):
-        outfile.write(f"{k}\t{d['count']}\t{d['depth']}\t{d['breadth']}\n")
-    outfile.close()
+    out = sys.stdout if args.output_fp == '-' else open(args.output_fp, 'wt')
+    out.write('# function\tread_count\tcoverage_depth\tcoverage_breadth\n')
+    for acc, count, depth, breadth in rows:
+        out.write(f'{acc}\t{count}\t{depth}\t{breadth}\n')
+    if out is not sys.stdout:
+        out.close()
 
     if args.stats_output_fp:
-        stats = {
-            'reads_mapped': len(top_read_hits),
-            'hmm_count': len(hmm_hit_count),
-            'read_hit_count': sum(list(hmm_hit_count.values()))
-        }
         with open(args.stats_output_fp, 'wt') as f:
-            json.dump(stats, f)
+            json.dump({
+                'reads_mapped': reads_mapped,
+                'hmm_count': len(read_count),
+                'read_hit_count': sum(read_count.values()),
+            }, f)
 
 
+if __name__ == '__main__':
+    main()

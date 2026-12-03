@@ -22,6 +22,7 @@ process PARSEHMMSEARCHCOVERAGE {
     def script = file("${moduleDir}/bin/hmmer_domtbl_parse_coverage.py")
 
     """
+    set -o pipefail
     gunzip -c ${domtbl_file} | python ${script} ${args} -i - -o ${out_fp} -s ${stats_out_fp}
 
     cat <<-END_VERSIONS > versions.yml
@@ -33,13 +34,14 @@ process PARSEHMMSEARCHCOVERAGE {
     stub:
     def args = task.ext.args ?: ''
     out_fp = "${meta.id}_pfam_coverage.tsv"
+    stats_out_fp = "${meta.id}_stats.json"
 
     """
-    touch ${out_fp}
+    touch ${out_fp} ${stats_out_fp}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        parsehmmsearchcoverage: \$(samtools --version |& sed '1!d ; s/samtools //')
+        parsehmmsearchcoverage: \$(python --version |& sed '1!d ; s/python //')
     END_VERSIONS
     """
 }
