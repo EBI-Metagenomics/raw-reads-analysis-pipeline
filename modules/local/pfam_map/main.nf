@@ -27,13 +27,15 @@ process PFAM_MAP {
         "--outfmt 6 qseqid sseqid bitscore qstart qend sstart send qframe btop pident length " +
         "--out ${prefix}.r${i + 1}.tsv && gzip ${prefix}.r${i + 1}.tsv"
     }.join('\n    ')
-    // The release holds some proteins whose sequence is all NUL bytes (ERR2935805's reference, 2026-12-03), which
-    // makedb refuses: drop them, and say which. bundle.py reference writes each record as two lines, >id then sequence
+    // The release holds some proteins whose sequence is NUL bytes (ERR2935805's reference, 2026-12-03) or empty
+    // (2026-12-04), which makedb refuses: drop any with a NUL or without a single residue letter, and say which.
+    // bundle.py reference writes each record as two lines, >id then sequence
     """
     tr '\\000' '#' < ${faa} | paste - - > records.tsv
-    grep '#' records.tsv | cut -f 1 | tr -d '>' > dropped.ids || true
-    echo "\$(wc -l < dropped.ids) proteins with NUL in their sequence dropped from the reference: \$(head -5 dropped.ids | tr '\\n' ' ')" >&2
-    grep -v '#' records.tsv | tr '\\t' '\\n' > ref.faa
+    bad=(-e '#' -e \$'\\t[^A-Za-z]*\$')
+    grep "\${bad[@]}" records.tsv | cut -f 1 | tr -d '>' > dropped.ids || true
+    echo "\$(wc -l < dropped.ids) proteins with a NUL or no residues dropped from the reference: \$(head -5 dropped.ids | tr '\\n' ' ')" >&2
+    grep -v "\${bad[@]}" records.tsv | tr '\\t' '\\n' > ref.faa
     rm records.tsv
     diamond makedb --in ref.faa --db ref --threads ${task.cpus}
     ${runs}
