@@ -502,7 +502,7 @@ workflow PIPELINE {
                 PFAM_MAP(ch_map_chunks)
                 PFAM_MAP_MERGE(
                     PFAM_MAP.out.lines
-                        .map { meta, f -> tuple(groupKey(meta.findAll { k, _v -> !(k in ['map_chunk', 'map_chunks']) }, meta.map_chunks), f) }
+                        .map { meta, f -> tuple(groupKey(meta.findAll { k, _v -> k != 'map_chunk' }, meta.map_chunks), f) }
                         .groupTuple()
                         .map { meta, fs -> tuple(meta.getGroupTarget(), fs.flatten()) }
                 )
