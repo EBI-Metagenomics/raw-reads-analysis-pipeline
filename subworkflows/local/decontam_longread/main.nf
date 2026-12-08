@@ -85,7 +85,9 @@ workflow DECONTAM_LONGREAD {
             }
         CONCATENATE(concat_ch)
 
-        decontaminated_reads = CONCATENATE.out.concatenated_file.groupTuple()
+        // sorted by name, <id>_1 before <id>_2: the mates come back in the order their CONCATENATE tasks finish,
+        // which put mate 2 first in some samples (kap map's r1 held read 2 in three of the Zymo runs, 2026-12-08)
+        decontaminated_reads = CONCATENATE.out.concatenated_file.groupTuple(sort: { a, b -> a.name <=> b.name })
 
     }
     else {
