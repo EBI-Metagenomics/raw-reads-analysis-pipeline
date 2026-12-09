@@ -28,6 +28,7 @@ include { PFAM_MAP_REF } from '../modules/local/pfam_map_ref/main'
 include { PFAM_MAP } from '../modules/local/pfam_map/main'
 include { PFAM_MAP_SPLIT } from '../modules/local/pfam_map_split/main'
 include { PFAM_MAP_MERGE } from '../modules/local/pfam_map_merge/main'
+include { PFAM_MAP_GATHER } from '../modules/local/pfam_map_gather/main'
 include { PROFILE_HMMSEARCH_PFAM } from '../subworkflows/local/profile_hmmsearch_pfam/main'
 include { samplesheetToList } from 'plugin/nf-schema'
 
@@ -506,7 +507,9 @@ workflow PIPELINE {
                         .groupTuple()
                         .map { meta, fs -> tuple(meta.getGroupTarget(), fs.flatten()) }
                 )
-                ch_versions = ch_versions.mix(PFAM_MAP_REF.out.versions, PFAM_MAP.out.versions)
+                // the gather: each mate to one protein, by an EM over the sample's every map line
+                PFAM_MAP_GATHER(PFAM_MAP_MERGE.out.lines)
+                ch_versions = ch_versions.mix(PFAM_MAP_REF.out.versions, PFAM_MAP.out.versions, PFAM_MAP_GATHER.out.versions)
             }
         }
 

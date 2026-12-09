@@ -88,6 +88,15 @@ proteins no read tells apart), so copy a new `kfp-lookup.tar` and run `lookup_se
   the sample's reference, in chunks of `--pfam_map_chunk_reads` (10 M pairs; `PFAM_MAP_SPLIT`, seqkit `split2`) after whole samples
   ran out of 32 GB, joined again per mate by `PFAM_MAP_MERGE`. It publishes `<sample>_pfam_map.r{1,2}.tsv.gz` in `kfp-pileup call`'s columns (`qseqid sseqid bitscore
   qstart qend sstart send qframe btop`), then `pident length`.
+- `PFAM_MAP_GATHER`: kfp's `bundle.py gather`, an EM over the sample's every clean map line, P(protein | mate) ~ pi ×
+  2^(0.25 × bits) for 400 iterations, each mate to one protein. It publishes `<sample>_pfam_gather.proteins.tsv` (protein,
+  mates: the EM's share, calls: mates called to it), `.calls.parquet` (read, mate, protein, share, gap) and `.summary.json`.
+  On the Zymo mocks' genome-expected bench (kfp `zymo_expect.py`, 2026-12-09) it was 73–96% right against 64–96% for the
+  lookup's counts within 4 bits. It needs a lookup image from kfp 2026-12-09 or later: build one and pass it as
+  `GATHER_SIF=<path>.sif`, which runs only the gather again under `-resume` (a new `lookup/kfp-lookup.sif` would run the
+  lookup again too). About 60 bytes a map line at the peak (SRR12324253's 1.7 G lines: about 100 GB).
+- Samples run before 2026-12-08 may have their mates swapped (decontamination joined them in the order its tasks finished):
+  the seven in `results/kfpfam_top` were swapped back by hand. The gather treats each mate apart, so it is not affected.
 - Cost, measured on the first 2 M pairs of these libraries: 0.5–5.8 CPU-h a million pairs, 12.5–16.6 GB at 16 threads. So the
   Zymo libraries need about 5–50 CPU-h each, and the biomes up to a few hundred.
 

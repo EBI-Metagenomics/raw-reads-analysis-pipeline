@@ -215,6 +215,11 @@
             "default": 10000000,
             "description": "Reads (pairs, for paired libraries) per PFAM_MAP task: each sample is split, mapped chunk by chunk and joined again per mate. 0 or less maps each sample in one task."
         },
+        "pfam_map_gather_sif": {
+            "type": "string",
+            "default": "",
+            "description": "Image for PFAM_MAP_GATHER (kmer-functional-profiler's lookup image with `bundle.py gather`, 2026-12-09 on); empty for `pfam_lookup_sif`. Its own, so a new gather image does not run the lookup again under -resume."
+        },
         "pfam_map_release": {
             "type": "string",
             "default": "",

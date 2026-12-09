@@ -99,6 +99,9 @@ if [[ -s kfpfam/index/top.tidx ]]; then
         # its sample's lookup proteins and all their groups' members; the lookup image must be kfp 2026-12-03 or later
         if [[ -n ${MAP_RELEASE:-} ]]; then
             kf+=" --pfam_map true --pfam_map_release $MAP_RELEASE"
+            # GATHER_SIF: the gather's image (a lookup image with bundle.py gather, kfp 2026-12-09 or later), apart from
+            # the lookup's so that a new one runs only PFAM_MAP_GATHER again under -resume; unset, the lookup's
+            if [[ -n ${GATHER_SIF:-} ]]; then kf+=" --pfam_map_gather_sif $(realpath "$GATHER_SIF")"; fi
         fi
     else
         echo "no lookup/bundle, or no lookup image (lookup/kfp-lookup.sif or LOOKUP_SIF): the kfpfam arm runs without the MGnify lookup" >&2
