@@ -4,8 +4,10 @@ process PFAM_MAP_GATHER {
 
     // kap map's gather (kmer-functional-profiler bundle.py gather, 2026-12-09 on): an EM over the sample's every clean
     // map line, P(protein | mate) ~ pi * 2^(0.25 * bits), each mate to one protein. On the Zymo mocks' genome-expected
-    // bench it was 73-96% right against 64-96% for the lookup's counts within 4 bits. Its own image, the lookup's by
-    // default, so a new gather image does not run the lookup again under -resume
+    // bench it was 73-96% right against 64-96% for the lookup's counts within 4 bits. From kfp 2026-12-10 a pair whose
+    // mates share proteins is one unit over them (bits summed) and both mates get its call: 82.5% right against 81.8%
+    // on ERR2984773. Its own image, the lookup's by default, so a new gather image does not run the lookup again under
+    // -resume
     container "${params.pfam_map_gather_sif ?: params.pfam_lookup_sif}"
 
     input:
