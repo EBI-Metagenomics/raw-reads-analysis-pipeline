@@ -220,6 +220,22 @@
             "default": "",
             "description": "Image for PFAM_MAP_GATHER (kmer-functional-profiler's lookup image with `bundle.py gather`, 2026-12-09 on); empty for `pfam_lookup_sif`. Its own, so a new gather image does not run the lookup again under -resume."
         },
+        "pfam_pileup": {
+            "type": "boolean",
+            "default": false,
+            "description": "After kap map's gather, kfp-pileup call on every map line (targets: proteins with at least `pfam_pileup_min_mates` expected mates; every other mapped protein a neighbour), then minimap2 and molpile on the consensus CDSs. Needs `pfam_map` and `pfam_pileup_sif`."
+        },
+        "pfam_pileup_min_mates": {
+            "type": "number",
+            "default": 20,
+            "minimum": 0,
+            "description": "Expected mates (the gather's EM, its proteins.tsv `mates`) a protein needs to be a pileup target; below it the protein is a neighbour, which still takes reads that fit it best."
+        },
+        "pfam_pileup_sif": {
+            "type": "string",
+            "default": "",
+            "description": "Image for PFAM_PILEUP and PFAM_MOLPILE: kfp-pileup, molpile and minimap2 (kmer-functional-profiler's crates/py/Dockerfile.pileup)."
+        },
         "pfam_map_release": {
             "type": "string",
             "default": "",

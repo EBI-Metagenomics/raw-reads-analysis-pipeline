@@ -29,6 +29,8 @@ include { PFAM_MAP } from '../modules/local/pfam_map/main'
 include { PFAM_MAP_SPLIT } from '../modules/local/pfam_map_split/main'
 include { PFAM_MAP_MERGE } from '../modules/local/pfam_map_merge/main'
 include { PFAM_MAP_GATHER } from '../modules/local/pfam_map_gather/main'
+include { PFAM_PILEUP } from '../modules/local/pfam_pileup/main'
+include { PFAM_MOLPILE } from '../modules/local/pfam_molpile/main'
 include { PROFILE_HMMSEARCH_PFAM } from '../subworkflows/local/profile_hmmsearch_pfam/main'
 include { samplesheetToList } from 'plugin/nf-schema'
 
@@ -510,6 +512,23 @@ workflow PIPELINE {
                 // the gather: each mate to one protein, by an EM over the sample's every map line
                 PFAM_MAP_GATHER(PFAM_MAP_MERGE.out.lines)
                 ch_versions = ch_versions.mix(PFAM_MAP_REF.out.versions, PFAM_MAP.out.versions, PFAM_MAP_GATHER.out.versions)
+
+                // the pileup: kfp-pileup call on every map line (the gather only picks which proteins pile up),
+                // then the recruited pairs against the consensus CDSs by minimap2 and molpile
+                if (params.pfam_pileup.toString().toBoolean()) {
+                    if (!params.pfam_pileup_sif) {
+                        error("pfam_pileup needs pfam_pileup_sif, the image of kmer-functional-profiler's crates/py/Dockerfile.pileup.")
+                    }
+                    ch_pileup_in = PFAM_MAP_MERGE.out.lines
+                        .map { meta, lines -> tuple(meta.id, meta, lines) }
+                        .join(ch_map_ref, by: 0)
+                        .join(PFAM_MAP_GATHER.out.proteins.map { meta, p -> tuple(meta.id, p) }, by: 0)
+                        .join(clean_reads.map { meta, reads -> tuple(meta.id, reads) }, by: 0)
+                        .map { _id, meta, lines, faa, proteins, reads -> tuple(meta, lines, faa, proteins, reads) }
+                    PFAM_PILEUP(ch_pileup_in, params.pfam_pileup_min_mates)
+                    PFAM_MOLPILE(PFAM_PILEUP.out.consensus)
+                    ch_versions = ch_versions.mix(PFAM_PILEUP.out.versions, PFAM_MOLPILE.out.versions)
+                }
             }
         }
 

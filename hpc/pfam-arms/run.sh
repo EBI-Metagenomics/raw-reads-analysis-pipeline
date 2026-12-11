@@ -12,6 +12,8 @@
 #   RUN_ARMS=kfpfam_top sbatch run.sh
 # and kap map, every read by DIAMOND against the sample's lookup proteins:
 #   MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh
+# and the pileup after kap map's gather (kfp-pileup call, then minimap2 and molpile):
+#   PILEUP_SIF=<kfp-pileup.sif> MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh
 # CONFIGS=<pipelines-nextflow-configs checkout>: Codon's config for this pipeline too (its local host, phiX,
 # Rfam and SILVA databases, so nothing is downloaded), under site.config; the work directory stays work/ here.
 # The reads come from ENA's FIRE (--use_fire_download, as B11): samplesheet.csv's paths have no scheme, so
@@ -102,6 +104,9 @@ if [[ -s kfpfam/index/top.tidx ]]; then
             # GATHER_SIF: the gather's image (a lookup image with bundle.py gather, kfp 2026-12-09 or later), apart from
             # the lookup's so that a new one runs only PFAM_MAP_GATHER again under -resume; unset, the lookup's
             if [[ -n ${GATHER_SIF:-} ]]; then kf+=" --pfam_map_gather_sif $(realpath "$GATHER_SIF")"; fi
+            # PILEUP_SIF: kfp-pileup's image (kfp crates/py/Dockerfile.pileup); set, the pileup runs after the gather:
+            # kfp-pileup call on every map line, then minimap2 and molpile
+            if [[ -n ${PILEUP_SIF:-} ]]; then kf+=" --pfam_pileup true --pfam_pileup_sif $(realpath "$PILEUP_SIF")"; fi
         fi
     else
         echo "no lookup/bundle, or no lookup image (lookup/kfp-lookup.sif or LOOKUP_SIF): the kfpfam arm runs without the MGnify lookup" >&2

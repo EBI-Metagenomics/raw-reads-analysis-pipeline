@@ -98,6 +98,19 @@ proteins no read tells apart), so copy a new `kfp-lookup.tar` and run `lookup_se
   lookup's counts within 4 bits. It needs a lookup image from kfp 2026-12-09 or later: build one and pass it as
   `GATHER_SIF=<path>.sif`, which runs only the gather again under `-resume` (a new `lookup/kfp-lookup.sif` would run the
   lookup again too). About 64 bytes a map line at the peak (SRR12324253's 1.7 G lines: about 110 GB).
+- `PFAM_PILEUP` (`PILEUP_SIF=<path>.sif`, the image of kfp's `crates/py/Dockerfile.pileup`): `kfp-pileup call` on every
+  map line, not the gather's one protein a pair, so a read near-tied between proteins stays ambiguous until its
+  alignments decide it. Its reference is the sample's map reference (`bin/pfam_pileup_ref.py`): proteins with at least
+  `--pfam_pileup_min_mates` (20) expected mates in the gather are targets, every other one a neighbour, which takes the
+  reads that fit it best out of the pileups. It publishes `<sample>_pfam_pileup/` (call's `units.tsv`, `variants.tsv`,
+  `sources.tsv`, `haplotypes.tsv`, `consensus.*`) and `<sample>_pfam_pileup.{ref,counts,stats}.json`. Untested at kap
+  map's depth: call holds its alignment table in memory, and kap map writes many lines a read.
+- `PFAM_MOLPILE`: the pairs call recruited, mapped by minimap2 (`-ax sr`, as pairs, secondaries kept) to the consensus
+  CDSs, then kfp's `molpile --polish --link`: molecules from duplicates, an error model fitted on the sample, P(real) per
+  SNV, and another gene's molecules kept apart as a haplotype. It publishes
+  `<sample>_pfam_molpile.{snv,cov,msa,link,model}.tsv` and `.json`. On the Zymo mocks' own proteins (kfp
+  `kfp-ablations/molpile-zymo`, 2026-12-11) false calls on one-strain genes were 2-13 per 100 kb with every gene a
+  mapping target, against 13-37 with a 200-gene sample.
 - Samples run before 2026-12-08 may have their mates swapped (decontamination joined them in the order its tasks finished):
   the seven in `results/kfpfam_top` were swapped back by hand. The gather pairs mates by read name, whichever file holds
   which, so it is not affected.
