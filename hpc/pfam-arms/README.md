@@ -167,3 +167,16 @@ an `ACC` line for each weefam (its name: the pipeline counts reads by accession,
 top's gapped bars, and `weefams/index/top.tidx`, built as hm-annotate's PREP builds top. `weefams.config` points the
 Pfam step at them; the MGnify lookup is off, as its bundle is of Pfam. `results/compare_weefams.tsv` compares the two arms.
 `current_weefams` costs what the library's columns cost against Pfam's, so check the number of weefams before it runs.
+
+## HELMi pilot
+
+`samplesheet_helmi.csv` holds 165 runs of HELMi (ENA PRJEB70237, Finnish infants and their parents, DNBSEQ-T7):
+30 families, 10 per delivery mode (vaginal, vaginal with intrapartum antibiotics, C-section), half girls and half boys.
+Each family has the infant at 3, 6, 12 and 24 months, the mother (in pregnancy) and, for 15 of them, the partner.
+`helmi_samples.tsv` is the run's metadata: family, role, timepoint, age in weeks, infant sex, delivery mode, reads and
+MD5s, from ENA and BioSamples. Breastfeeding is not public: it is with the HELMi team, on request.
+
+    SHEET=samplesheet_helmi.csv RESULTS=results_helmi PILEUP_SIF=<kfp-pileup.sif> MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh
+
+The runs are deep: a median of 88 M read pairs, against 51.5 M for SRR12324253, the deepest benchmark run, whose gather
+peaked at about 110 GB. Nine runs are over 150 M pairs. Measure one family before the rest.

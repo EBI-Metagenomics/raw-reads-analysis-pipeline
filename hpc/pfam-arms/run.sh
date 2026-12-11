@@ -31,6 +31,9 @@ set -euo pipefail
 command -v nextflow >/dev/null || { echo "nextflow not on PATH" >&2; exit 1; }
 export NXF_OPTS='-Xms1g -Xmx4g' NXF_VER=25.10.4
 PIPELINE=${PIPELINE:-../..}  # a pipeline checkout; this one by default
+# SHEET and RESULTS: another sample set (SHEET=samplesheet_helmi.csv RESULTS=results_helmi); work/ is shared
+SHEET=${SHEET:-samplesheet.csv}
+RESULTS=${RESULTS:-results}
 
 # The nail arms search one whole Pfam-A.hmm, where the hmmsearch arms use the site's chunks.
 # Set PFAM_HMM to a single Pfam-A.hmm if you have one; otherwise set PFAM_CHUNKS to the chunk
@@ -71,7 +74,7 @@ arm() {
     shift
     [[ -z ${RUN_ARMS:-} || " $RUN_ARMS " == *" $name "* ]] || return 0
     nextflow run "$PIPELINE" -profile singularity ${codon[@]+"${codon[@]}"} -c site.config -resume -work-dir work \
-        --samplesheet samplesheet.csv --outdir "results/$name" \
+        --samplesheet "$SHEET" --outdir "$RESULTS/$name" \
         --skip_functional false --skip_taxonomic true \
         --hmmsearch_subsampling=-1 \
         --trace_report_suffix arm --singularity_cachedir singularity_cache \
@@ -137,36 +140,36 @@ arm both -c unchunked_pfam.config --pfam_search_engine nail --pfam_orf_filter tr
 arm current
 arm filter --pfam_orf_filter true
 
-[[ -s results/current/pipeline_info/execution_trace_arm.txt ]] || { echo "no current arm: nothing to compare against"; echo finished; exit 0; }
+[[ -s $RESULTS/current/pipeline_info/execution_trace_arm.txt ]] || { echo "no current arm: nothing to compare against"; echo finished; exit 0; }
 # `current` first, so compare_profiles.py measures every other arm against it
 ARMS="current filter nail both nail_loose"
 if [[ -s kfpfam/index/top.tidx ]]; then
     ARMS="$ARMS kfpfam_top"
 fi
 
-: > results/compare.tsv
-: > results/families.tsv
-for sample in $(tail -n +2 samplesheet.csv | cut -d, -f1); do
+: > $RESULTS/compare.tsv
+: > $RESULTS/families.tsv
+for sample in $(tail -n +2 "$SHEET" | cut -d, -f1); do
     args=()
     for a in $ARMS; do
-        args+=("$a=results/$a/$sample/function-summary/pfam/${sample}_pfam.txt.gz")
+        args+=("$a=$RESULTS/$a/$sample/function-summary/pfam/${sample}_pfam.txt.gz")
     done
-    python3 "$PIPELINE/bin/compare_profiles.py" "$sample" "${args[@]}" --families "results/$sample.families.tsv" >> results/compare.tsv
-    cat "results/$sample.families.tsv" >> results/families.tsv
-    rm "results/$sample.families.tsv"
+    python3 "$PIPELINE/bin/compare_profiles.py" "$sample" "${args[@]}" --families "$RESULTS/$sample.families.tsv" >> $RESULTS/compare.tsv
+    cat "$RESULTS/$sample.families.tsv" >> $RESULTS/families.tsv
+    rm "$RESULTS/$sample.families.tsv"
 done
 # the weefam arms against each other: weefams are not Pfam's families
 WEE=
 [[ -s weefams/index/top.tidx ]] && WEE="current_weefams kfpfam_top_weefams"
 if [[ -n $WEE ]]; then
-    : > results/compare_weefams.tsv
-    for sample in $(tail -n +2 samplesheet.csv | cut -d, -f1); do
+    : > $RESULTS/compare_weefams.tsv
+    for sample in $(tail -n +2 "$SHEET" | cut -d, -f1); do
         args=()
-        for a in $WEE; do args+=("$a=results/$a/$sample/function-summary/pfam/${sample}_pfam.txt.gz"); done
-        python3 "$PIPELINE/bin/compare_profiles.py" "$sample" "${args[@]}" >> results/compare_weefams.tsv
+        for a in $WEE; do args+=("$a=$RESULTS/$a/$sample/function-summary/pfam/${sample}_pfam.txt.gz"); done
+        python3 "$PIPELINE/bin/compare_profiles.py" "$sample" "${args[@]}" >> $RESULTS/compare_weefams.tsv
     done
 fi
 cost=()
-for a in $ARMS $WEE; do cost+=("$a=results/$a/pipeline_info/execution_trace_arm.txt"); done
-python3 cost.py "${cost[@]}" > results/cost.tsv
+for a in $ARMS $WEE; do cost+=("$a=$RESULTS/$a/pipeline_info/execution_trace_arm.txt"); done
+python3 cost.py "${cost[@]}" > $RESULTS/cost.tsv
 echo finished
