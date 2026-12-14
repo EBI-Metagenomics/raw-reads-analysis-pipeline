@@ -111,7 +111,7 @@ if [[ -s kfpfam/index/top.tidx ]]; then
             if [[ -n ${GATHER_SIF:-} ]]; then kf+=" --pfam_map_gather_sif $(realpath "$GATHER_SIF")"; fi
             # Stop now, not hours in at PFAM_MAP_GATHER, if that image's bundle.py has no gather
             if ! singularity exec "${GATHER_SIF:-$LOOKUP_SIF}" python3 /opt/lookup/bundle.py gather -h >/dev/null 2>&1; then
-                echo "${GATHER_SIF:-$LOOKUP_SIF} has no bundle.py gather (kfp 2026-12-09 or later): build one with lookup_setup.sh and pass it as GATHER_SIF" >&2
+                echo "${GATHER_SIF:-$LOOKUP_SIF} has no bundle.py gather (kfp 2026-12-09 or later): build a lookup image apart and pass it as GATHER_SIF (README.md, PFAM_MAP_GATHER)" >&2
                 exit 1
             fi
             # PILEUP_SIF: kfp-pileup's image (kfp crates/py/Dockerfile.pileup); set, the pileup runs after the gather:
