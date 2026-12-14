@@ -31,6 +31,7 @@ include { PFAM_MAP_MERGE } from '../modules/local/pfam_map_merge/main'
 include { PFAM_MAP_GATHER } from '../modules/local/pfam_map_gather/main'
 include { PFAM_PILEUP } from '../modules/local/pfam_pileup/main'
 include { PFAM_MOLPILE } from '../modules/local/pfam_molpile/main'
+include { PFAM_ASM } from '../modules/local/pfam_asm/main'
 include { PROFILE_HMMSEARCH_PFAM } from '../subworkflows/local/profile_hmmsearch_pfam/main'
 include { samplesheetToList } from 'plugin/nf-schema'
 
@@ -528,6 +529,17 @@ workflow PIPELINE {
                     PFAM_PILEUP(ch_pileup_in, params.pfam_pileup_min_mates)
                     PFAM_MOLPILE(PFAM_PILEUP.out.consensus)
                     ch_versions = ch_versions.mix(PFAM_PILEUP.out.versions, PFAM_MOLPILE.out.versions)
+                    // the assembly route on the same recruited pairs: haplotypes as graph paths, relatives the
+                    // pileup cannot reach, gene families flagged
+                    if (params.pfam_asm.toString().toBoolean()) {
+                        PFAM_ASM(
+                            PFAM_PILEUP.out.consensus
+                                .map { meta, consensus, reads -> tuple(meta.id, meta, consensus, reads) }
+                                .join(ch_map_ref, by: 0)
+                                .map { _id, meta, consensus, reads, faa -> tuple(meta, consensus, reads, faa) }
+                        )
+                        ch_versions = ch_versions.mix(PFAM_ASM.out.versions)
+                    }
                 }
             }
         }

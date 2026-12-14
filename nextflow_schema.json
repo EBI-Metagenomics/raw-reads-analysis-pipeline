@@ -234,7 +234,12 @@
         "pfam_pileup_sif": {
             "type": "string",
             "default": "",
-            "description": "Image for PFAM_PILEUP and PFAM_MOLPILE: kfp-pileup, molpile and minimap2 (kmer-functional-profiler's crates/py/Dockerfile.pileup)."
+            "description": "Image for PFAM_PILEUP, PFAM_MOLPILE and PFAM_ASM: kfp-pileup, molpile, minimap2 and DIAMOND (kmer-functional-profiler's crates/py/Dockerfile.pileup)."
+        },
+        "pfam_asm": {
+            "type": "boolean",
+            "default": false,
+            "description": "Beside the pileup, kfp-pileup asm: haplotypes by local assembly of the pairs PFAM_PILEUP recruited, each path given to its best protein (out_of_reference: under 90% to every protein), gene families flagged by the four-gamete test. Needs `pfam_pileup`."
         },
         "pfam_map_release": {
             "type": "string",
