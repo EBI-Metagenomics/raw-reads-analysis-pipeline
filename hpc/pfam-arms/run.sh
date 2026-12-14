@@ -14,6 +14,8 @@
 #   MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh
 # and the pileup after kap map's gather (kfp-pileup call, then minimap2 and molpile):
 #   PILEUP_SIF=<kfp-pileup.sif> MAP_RELEASE=<MGnify release dir> RUN_ARMS=kfpfam_top sbatch run.sh
+# which also runs the assembly route on the pileup's pairs (PFAM_ASM; ASM=false to skip), summed in
+# results/asm_vs_msa.tsv against the pileup's molpile haplotypes
 # CONFIGS=<pipelines-nextflow-configs checkout>: Codon's config for this pipeline too (its local host, phiX,
 # Rfam and SILVA databases, so nothing is downloaded), under site.config; the work directory stays work/ here.
 # The reads come from ENA's FIRE (--use_fire_download, as B11): samplesheet.csv's paths have no scheme, so
@@ -107,9 +109,25 @@ if [[ -s kfpfam/index/top.tidx ]]; then
             # GATHER_SIF: the gather's image (a lookup image with bundle.py gather, kfp 2026-12-09 or later), apart from
             # the lookup's so that a new one runs only PFAM_MAP_GATHER again under -resume; unset, the lookup's
             if [[ -n ${GATHER_SIF:-} ]]; then kf+=" --pfam_map_gather_sif $(realpath "$GATHER_SIF")"; fi
+            # Stop now, not hours in at PFAM_MAP_GATHER, if that image's bundle.py has no gather
+            if ! singularity exec "${GATHER_SIF:-$LOOKUP_SIF}" python3 /opt/lookup/bundle.py gather -h >/dev/null 2>&1; then
+                echo "${GATHER_SIF:-$LOOKUP_SIF} has no bundle.py gather (kfp 2026-12-09 or later): build one with lookup_setup.sh and pass it as GATHER_SIF" >&2
+                exit 1
+            fi
             # PILEUP_SIF: kfp-pileup's image (kfp crates/py/Dockerfile.pileup); set, the pileup runs after the gather:
             # kfp-pileup call on every map line, then minimap2 and molpile
-            if [[ -n ${PILEUP_SIF:-} ]]; then kf+=" --pfam_pileup true --pfam_pileup_sif $(realpath "$PILEUP_SIF")"; fi
+            # and the assembly route on the pileup's recruited pairs (kfp-pileup asm, PFAM_ASM; ASM=false to skip), which
+            # needs DIAMOND in that image (kfp 2026-12-14 or later)
+            if [[ -n ${PILEUP_SIF:-} ]]; then
+                kf+=" --pfam_pileup true --pfam_pileup_sif $(realpath "$PILEUP_SIF")"
+                if [[ ${ASM:-true} == true ]]; then
+                    singularity exec "$PILEUP_SIF" sh -c 'diamond version && kfp-pileup asm --help' >/dev/null 2>&1 || {
+                        echo "$PILEUP_SIF has no DIAMOND or no kfp-pileup asm (kfp 2026-12-14 or later): rebuild it, or ASM=false" >&2
+                        exit 1
+                    }
+                    kf+=" --pfam_asm true"
+                fi
+            fi
         fi
     else
         echo "no lookup/bundle, or no lookup image (lookup/kfp-lookup.sif or LOOKUP_SIF): the kfpfam arm runs without the MGnify lookup" >&2
@@ -139,6 +157,11 @@ arm both -c unchunked_pfam.config --pfam_search_engine nail --pfam_orf_filter tr
 # read is searched rather than a 2 M subsample.
 arm current
 arm filter --pfam_orf_filter true
+
+# the pileup route against the assembly route, per sample (asm_vs_msa.py's docstring has the columns)
+if compgen -G "$RESULTS/kfpfam_top/*/function-summary/pfam/*_pfam_asm" >/dev/null; then
+    python3 asm_vs_msa.py "$RESULTS/kfpfam_top" $(tail -n +2 "$SHEET" | cut -d, -f1) > "$RESULTS/asm_vs_msa.tsv"
+fi
 
 [[ -s $RESULTS/current/pipeline_info/execution_trace_arm.txt ]] || { echo "no current arm: nothing to compare against"; echo finished; exit 0; }
 # `current` first, so compare_profiles.py measures every other arm against it
