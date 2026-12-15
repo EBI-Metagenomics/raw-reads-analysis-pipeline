@@ -120,12 +120,14 @@ if [[ -s kfpfam/index/top.tidx ]]; then
             # needs DIAMOND in that image (kfp 2026-12-14 or later)
             if [[ -n ${PILEUP_SIF:-} ]]; then
                 kf+=" --pfam_pileup true --pfam_pileup_sif $(realpath "$PILEUP_SIF")"
+                # ASM_SIF: PFAM_ASM's image apart from the pileup's, so a new one reruns only PFAM_ASM; unset, PILEUP_SIF
                 if [[ ${ASM:-true} == true ]]; then
-                    singularity exec "$PILEUP_SIF" sh -c 'diamond version && kfp-pileup asm --help' >/dev/null 2>&1 || {
-                        echo "$PILEUP_SIF has no DIAMOND or no kfp-pileup asm (kfp 2026-12-14 or later): rebuild it, or ASM=false" >&2
+                    asm_sif=${ASM_SIF:-$PILEUP_SIF}
+                    singularity exec "$asm_sif" sh -c 'diamond version && kfp-pileup asm --help' >/dev/null 2>&1 || {
+                        echo "$asm_sif has no DIAMOND or no kfp-pileup asm (kfp 2026-12-14 or later): rebuild it, or ASM=false" >&2
                         exit 1
                     }
-                    kf+=" --pfam_asm true"
+                    kf+=" --pfam_asm true --pfam_asm_sif $(realpath "$asm_sif")"
                 fi
             fi
         fi

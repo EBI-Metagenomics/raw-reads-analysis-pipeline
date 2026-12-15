@@ -10,7 +10,7 @@ process PFAM_ASM {
     // unresolved family, not haplotypes. On the Zymo mocks (kfp-ablations error-model-zymo, 2026-12-14) 109 false
     // haplotypes over 1,107 one-strain targets, where the pileup route's mixture makes 429; about half the targets
     // come back whole, the rest as fragments at low depth
-    container "${params.pfam_pileup_sif}"
+    container "${params.pfam_asm_sif ?: params.pfam_pileup_sif}"
 
     input:
     tuple val(meta), path(consensus), path(reads), path(faa)

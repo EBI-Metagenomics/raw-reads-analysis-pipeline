@@ -241,6 +241,11 @@
             "default": false,
             "description": "Beside the pileup, kfp-pileup asm: haplotypes by local assembly of the pairs PFAM_PILEUP recruited, each path given to its best protein (out_of_reference: under 90% to every protein), gene families flagged by the four-gamete test. Needs `pfam_pileup`."
         },
+        "pfam_asm_sif": {
+            "type": "string",
+            "default": "",
+            "description": "Image for PFAM_ASM (kmer-functional-profiler's crates/py/Dockerfile.pileup); empty for `pfam_pileup_sif`. Its own, so a new one reruns only PFAM_ASM under -resume, not PFAM_PILEUP."
+        },
         "pfam_map_release": {
             "type": "string",
             "default": "",
