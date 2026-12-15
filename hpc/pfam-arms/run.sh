@@ -123,10 +123,13 @@ if [[ -s kfpfam/index/top.tidx ]]; then
                 # ASM_SIF: PFAM_ASM's image apart from the pileup's, so a new one reruns only PFAM_ASM; unset, PILEUP_SIF
                 if [[ ${ASM:-true} == true ]]; then
                     asm_sif=${ASM_SIF:-$PILEUP_SIF}
-                    singularity exec "$asm_sif" sh -c 'diamond version && kfp-pileup asm --help' >/dev/null 2>&1 || {
-                        echo "$asm_sif has no DIAMOND or no kfp-pileup asm (kfp 2026-12-14 or later): rebuild it, or ASM=false" >&2
-                        exit 1
-                    }
+                    # both images from kfp 2026-12-15 on: call writes recruited.tsv.gz, which asm --assignments reads
+                    for sif in "$PILEUP_SIF" "$asm_sif"; do
+                        singularity exec "$sif" sh -c 'diamond version && kfp-pileup asm --help | grep -q -- --assignments' >/dev/null 2>&1 || {
+                            echo "$sif has no DIAMOND or no kfp-pileup asm --assignments (kfp 2026-12-15 or later): rebuild it, or ASM=false" >&2
+                            exit 1
+                        }
+                    done
                     kf+=" --pfam_asm true --pfam_asm_sif $(realpath "$asm_sif")"
                 fi
             fi
