@@ -29,7 +29,9 @@ include { PFAM_MAP } from '../modules/local/pfam_map/main'
 include { PFAM_MAP_SPLIT } from '../modules/local/pfam_map_split/main'
 include { PFAM_MAP_MERGE } from '../modules/local/pfam_map_merge/main'
 include { PFAM_MAP_GATHER } from '../modules/local/pfam_map_gather/main'
+include { PFAM_PILEUP_SPLIT } from '../modules/local/pfam_pileup_split/main'
 include { PFAM_PILEUP } from '../modules/local/pfam_pileup/main'
+include { PFAM_PILEUP_MERGE } from '../modules/local/pfam_pileup_merge/main'
 include { PFAM_MOLPILE } from '../modules/local/pfam_molpile/main'
 include { PFAM_ASM } from '../modules/local/pfam_asm/main'
 include { PROFILE_HMMSEARCH_PFAM } from '../subworkflows/local/profile_hmmsearch_pfam/main'
@@ -520,21 +522,44 @@ workflow PIPELINE {
                     if (!params.pfam_pileup_sif) {
                         error("pfam_pileup needs pfam_pileup_sif, the image of kmer-functional-profiler's crates/py/Dockerfile.pileup.")
                     }
-                    ch_pileup_in = PFAM_MAP_MERGE.out.lines
+                    // call per block of whole target components (PFAM_PILEUP_SPLIT), each block its own task, then the
+                    // blocks joined per sample
+                    ch_split_in = PFAM_MAP_MERGE.out.lines
                         .map { meta, lines -> tuple(meta.id, meta, lines) }
                         .join(ch_map_ref, by: 0)
                         .join(PFAM_MAP_GATHER.out.proteins.map { meta, p -> tuple(meta.id, p) }, by: 0)
-                        .join(clean_reads.map { meta, reads -> tuple(meta.id, reads) }, by: 0)
-                        .map { _id, meta, lines, faa, proteins, reads -> tuple(meta, lines, faa, proteins, reads) }
-                    PFAM_PILEUP(ch_pileup_in, params.pfam_pileup_min_mates, params.pfam_pileup_min_neighbour)
-                    PFAM_MOLPILE(PFAM_PILEUP.out.consensus)
-                    ch_versions = ch_versions.mix(PFAM_PILEUP.out.versions, PFAM_MOLPILE.out.versions)
+                        .map { _id, meta, lines, faa, proteins -> tuple(meta, lines, faa, proteins) }
+                    PFAM_PILEUP_SPLIT(
+                        ch_split_in, params.pfam_pileup_min_mates, params.pfam_pileup_min_neighbour,
+                        params.pfam_pileup_block_mates,
+                    )
+                    ch_blocks = PFAM_PILEUP_SPLIT.out.blocks
+                        .flatMap { meta, dirs ->
+                            def ds = dirs instanceof List ? dirs : [dirs]
+                            ds.collect { d -> tuple(meta.id, meta + [block: d.name.substring(1) as int, blocks: ds.size()], d) }
+                        }
+                        .combine(clean_reads.map { meta, reads -> tuple(meta.id, reads) }, by: 0)
+                        .map { _id, meta, block, reads -> tuple(meta, block, reads) }
+                    PFAM_PILEUP(ch_blocks)
+                    PFAM_PILEUP_MERGE(
+                        PFAM_PILEUP.out.block
+                            .map { meta, d -> tuple(groupKey(meta.id, meta.blocks), d) }
+                            .groupTuple()
+                            .map { key, ds -> tuple(key.getGroupTarget(), ds) }
+                            .join(PFAM_PILEUP_SPLIT.out.stats.map { meta, r, sp -> tuple(meta.id, meta, r, sp) }, by: 0)
+                            .map { _id, ds, meta, r, sp -> tuple(meta, ds, r, sp) }
+                    )
+                    PFAM_MOLPILE(PFAM_PILEUP_MERGE.out.consensus)
+                    ch_versions = ch_versions.mix(
+                        PFAM_PILEUP_SPLIT.out.versions, PFAM_PILEUP.out.versions.first(), PFAM_PILEUP_MERGE.out.versions,
+                        PFAM_MOLPILE.out.versions,
+                    )
                     // the assembly route on the same recruited pairs: haplotypes as graph paths, relatives the
                     // pileup cannot reach, gene families flagged
                     if (params.pfam_asm.toString().toBoolean()) {
                         PFAM_ASM(
-                            PFAM_PILEUP.out.consensus
-                                .join(PFAM_PILEUP.out.recruited)
+                            PFAM_PILEUP_MERGE.out.consensus
+                                .join(PFAM_PILEUP_MERGE.out.recruited)
                                 .map { meta, consensus, reads, recruited -> tuple(meta.id, meta, consensus, reads, recruited) }
                                 .join(ch_map_ref, by: 0)
                                 .map { _id, meta, consensus, reads, recruited, faa -> tuple(meta, consensus, reads, recruited, faa) }
