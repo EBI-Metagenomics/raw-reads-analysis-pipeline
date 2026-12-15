@@ -231,6 +231,12 @@
             "minimum": 0,
             "description": "Expected mates (the gather's EM, its proteins.tsv `mates`) a protein needs to be a pileup target; below it the protein is a neighbour, which still takes reads that fit it best."
         },
+        "pfam_pileup_min_neighbour": {
+            "type": "number",
+            "default": 1,
+            "minimum": 0,
+            "description": "Expected mates (the gather's EM) a protein needs to stay in the pileup's reference at all; below it the protein and its map lines are left out before kfp-pileup call. The gather ran its EM over the same lines, so such proteins lost every read they had a line to. 0 keeps every protein."
+        },
         "pfam_pileup_sif": {
             "type": "string",
             "default": "",

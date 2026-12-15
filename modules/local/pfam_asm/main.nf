@@ -13,7 +13,7 @@ process PFAM_ASM {
     container "${params.pfam_asm_sif ?: params.pfam_pileup_sif}"
 
     input:
-    tuple val(meta), path(consensus), path(reads), path(faa)
+    tuple val(meta), path(consensus), path(reads), path(recruited), path(faa)
 
     output:
     tuple val(meta), path("${prefix}/haplotypes.{tsv,fna}"), emit: haplotypes
@@ -30,6 +30,7 @@ process PFAM_ASM {
     """
     kfp-pileup asm ${faa} ${consensus} ${prefix} \\
         ${fqs.collect { f -> "--reads ${f}" }.join(' ')} \\
+        --assignments ${recruited} \\
         --threads ${task.cpus} ${args} > ${prefix}.json
 
     cat <<-END_VERSIONS > versions.yml

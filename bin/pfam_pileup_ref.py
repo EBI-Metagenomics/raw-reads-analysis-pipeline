@@ -6,8 +6,13 @@ protein of the map reference is a neighbour: call keeps a read's lines on all of
 a neighbour's leaves the pileups, so a protein too shallow to pile up still takes its own reads. Proteins PFAM_MAP
 dropped (a NUL or no residue letter) are left out, as no line names them.
 
-usage: pfam_pileup_ref.py MAP_REF_FAA PROTEINS_TSV MIN_MATES OUT_DIR
-Writes OUT_DIR/{ref.fa,refs.tsv,molecule.txt} and prints the role counts as JSON.
+With MIN_NEIGHBOUR > 0 a protein under that many expected mates is left out as well, and OUT_DIR/keep.ids lists the
+proteins kept, for filtering the map lines on their way to call (call stops at a line to a protein not in its
+reference). The gather's EM ran over the same lines, so such a protein lost every read it had a line to; its lines
+(mostly near-identical MGnify members of a target or neighbour, each kept as its own unit) only cost call memory.
+
+usage: pfam_pileup_ref.py MAP_REF_FAA PROTEINS_TSV MIN_MATES OUT_DIR [MIN_NEIGHBOUR]
+Writes OUT_DIR/{ref.fa,refs.tsv,molecule.txt}[,keep.ids] and prints the role counts as JSON.
 """
 
 import json
@@ -40,16 +45,18 @@ def main():
         float(sys.argv[3]),
         Path(sys.argv[4]),
     )
+    min_neighbour = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
     out.mkdir(parents=True, exist_ok=True)
     with open(proteins) as f:
         head = f.readline().rstrip("\n").split("\t")
         p, m = head.index("protein"), head.index("mates")
-        targets = {
-            r[p]
+        mates = {
+            r[p]: float(r[m]) if r[m] else 0.0
             for r in (line.rstrip("\n").split("\t") for line in f)
-            if r[m] and float(r[m]) >= min_mates
         }
-    n = {"target": 0, "neighbour": 0, "dropped": 0}
+    targets = {x for x, v in mates.items() if v >= min_mates}
+    n = {"target": 0, "neighbour": 0, "dropped": 0, "pruned": 0}
+    keep = open(out / "keep.ids", "w") if min_neighbour > 0 else None
     with open(out / "ref.fa", "w") as fa, open(out / "refs.tsv", "w") as refs:
         refs.write(
             "unit\tcluster_rep\tprotein_id\trep\tcomponent\trole\tseq_id\tlength\n"
@@ -58,6 +65,11 @@ def main():
             if BAD.search(seq):
                 n["dropped"] += 1
                 continue
+            if min_neighbour > 0 and name not in targets and mates.get(name, 0.0) < min_neighbour:
+                n["pruned"] += 1
+                continue
+            if keep:
+                keep.write(f"{name}\n")
             i = (
                 n["target"] + n["neighbour"]
             )  # units numbered 0.. over the proteins kept
@@ -65,8 +77,10 @@ def main():
             n[role] += 1
             fa.write(f">{name}\n{seq}\n")
             refs.write(f"{i}\t{name}\t{name}\ttrue\t{i}\t{role}\t{name}\t{len(seq)}\n")
+    if keep:
+        keep.close()
     (out / "molecule.txt").write_text("protein\n")
-    print(json.dumps(n | {"min_mates": min_mates}))
+    print(json.dumps(n | {"min_mates": min_mates, "min_neighbour": min_neighbour}))
 
 
 if __name__ == "__main__":

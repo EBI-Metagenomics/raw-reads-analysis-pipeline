@@ -14,9 +14,11 @@ process PFAM_PILEUP {
     input:
     tuple val(meta), path(lines, stageAs: 'map/*'), path(faa), path(proteins), path(reads)
     val min_mates
+    val min_neighbour
 
     output:
     tuple val(meta), path("${prefix}/consensus.fna"), path("${prefix}/recruited_*.fq.gz"), emit: consensus
+    tuple val(meta), path("${prefix}/recruited.tsv.gz"), emit: recruited
     tuple val(meta), path("${prefix}/*.{tsv,fna,gff}"), emit: results // the large Parquet tables stay in work/
     tuple val(meta), path("${prefix}.ref.json"), path("${prefix}.counts.json"), path("${prefix}.stats.json"), emit: stats
     path "versions.yml", emit: versions
@@ -30,11 +32,14 @@ process PFAM_PILEUP {
     def maps = (lines instanceof List ? lines : [lines]).sort { f -> f.name }
     def fqs = (reads instanceof List ? reads : [reads]).sort { f -> f.name }
     def pipes = maps.withIndex().collect { _f, i -> "r${i + 1}.tsv" }
+    def keep = min_neighbour > 0 ? "awk -F'\\t' 'NR==FNR{k[\$1];next} \$2 in k' ref/keep.ids -" : 'cat'
+
     """
-    pfam_pileup_ref.py ${faa} ${proteins} ${min_mates} ref > ${prefix}.ref.json
-    # each pipe's writer is waited on, so a failed gzip -dc fails the task rather than handing call a short file
+    pfam_pileup_ref.py ${faa} ${proteins} ${min_mates} ref ${min_neighbour} > ${prefix}.ref.json
+    # each pipe's writer is waited on, so a failed gzip -dc fails the task rather than handing call a short file; with
+    # min_neighbour, only the lines to the proteins kept (ref/keep.ids) reach call
     pids=()
-    ${maps.withIndex().collect { f, i -> "mkfifo r${i + 1}.tsv && { gzip -dc ${f} > r${i + 1}.tsv & pids+=(\$!); }" }.join('\n    ')}
+    ${maps.withIndex().collect { f, i -> "mkfifo r${i + 1}.tsv && { (set -o pipefail; gzip -dc ${f} | ${keep}) > r${i + 1}.tsv & pids+=(\$!); }" }.join('\n    ')}
     kfp-pileup call ref ${prefix} ${pipes.join(' ')} \\
         ${fqs.collect { f -> "--reads ${f}" }.join(' ')} \\
         --threads ${task.cpus} \\
@@ -56,6 +61,7 @@ process PFAM_PILEUP {
     mkdir ${prefix}
     touch ${prefix}/consensus.fna ${prefix}.ref.json ${prefix}.counts.json ${prefix}.stats.json
     echo -n | gzip > ${prefix}/recruited_1.fq.gz
+    echo -n | gzip > ${prefix}/recruited.tsv.gz
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         kfp-pileup: stub

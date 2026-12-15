@@ -526,7 +526,7 @@ workflow PIPELINE {
                         .join(PFAM_MAP_GATHER.out.proteins.map { meta, p -> tuple(meta.id, p) }, by: 0)
                         .join(clean_reads.map { meta, reads -> tuple(meta.id, reads) }, by: 0)
                         .map { _id, meta, lines, faa, proteins, reads -> tuple(meta, lines, faa, proteins, reads) }
-                    PFAM_PILEUP(ch_pileup_in, params.pfam_pileup_min_mates)
+                    PFAM_PILEUP(ch_pileup_in, params.pfam_pileup_min_mates, params.pfam_pileup_min_neighbour)
                     PFAM_MOLPILE(PFAM_PILEUP.out.consensus)
                     ch_versions = ch_versions.mix(PFAM_PILEUP.out.versions, PFAM_MOLPILE.out.versions)
                     // the assembly route on the same recruited pairs: haplotypes as graph paths, relatives the
@@ -534,9 +534,10 @@ workflow PIPELINE {
                     if (params.pfam_asm.toString().toBoolean()) {
                         PFAM_ASM(
                             PFAM_PILEUP.out.consensus
-                                .map { meta, consensus, reads -> tuple(meta.id, meta, consensus, reads) }
+                                .join(PFAM_PILEUP.out.recruited)
+                                .map { meta, consensus, reads, recruited -> tuple(meta.id, meta, consensus, reads, recruited) }
                                 .join(ch_map_ref, by: 0)
-                                .map { _id, meta, consensus, reads, faa -> tuple(meta, consensus, reads, faa) }
+                                .map { _id, meta, consensus, reads, recruited, faa -> tuple(meta, consensus, reads, recruited, faa) }
                         )
                         ch_versions = ch_versions.mix(PFAM_ASM.out.versions)
                     }
