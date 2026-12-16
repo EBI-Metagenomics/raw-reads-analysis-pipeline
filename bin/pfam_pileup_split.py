@@ -29,17 +29,31 @@ from pathlib import Path
 import polars as pl
 
 SHARE = 0.2
+JOIN_ROWS = 50_000_000  # rows of the target self-join at a time, about 1 GB
 
 
 def blocks(lines, proteins, max_mates, out):
     out.mkdir(parents=True, exist_ok=True)
-    t = pl.read_csv(
+    # read names hashed to integers: the table is every line to a target, and a read with lines to k targets is k*k
+    # rows in the self-join, so that runs on a bucket of reads at a time and its counts are summed
+    scan = pl.scan_csv(
         lines, separator="\t", has_header=False, new_columns=["q", "t", "bits"],
-        schema_overrides={"q": pl.String, "t": pl.String, "bits": pl.Float64},
+        schema_overrides={"q": pl.String, "t": pl.String, "bits": pl.Float32},
     ).with_columns(pl.col("q").str.replace(r"/[12]$", ""))  # fmt: skip
-    qt = t.select("q", "t").unique()
+    qt = scan.select(pl.col("q").hash(seed=0), "t").unique().collect(engine="streaming")
     size = dict(qt.group_by("t").len().iter_rows())
-    shared = qt.join(qt, on="q").filter(pl.col("t") < pl.col("t_right")).group_by("t", "t_right").len()
+    k = qt.group_by("q").len()["len"]
+    n = max(1, int((k.cast(pl.Float64) ** 2).sum() // JOIN_ROWS) + 1)
+    qt = qt.with_columns(part=pl.col("q") % n)
+    shared = (
+        pl.concat(
+            g.join(g, on="q").filter(pl.col("t") < pl.col("t_right")).group_by("t", "t_right").len()
+            for g in qt.partition_by("part", include_key=False)
+        )
+        .group_by("t", "t_right")
+        .agg(pl.col("len").sum())
+    )
+    del qt
     parent = {x: x for x in size}
 
     def find(x):
@@ -73,11 +87,13 @@ def blocks(lines, proteins, max_mates, out):
         {"t": list(block_of), "block": list(block_of.values())}, schema={"t": pl.String, "block": pl.Int64}
     )
     tb.write_csv(out / "targets.tsv", separator="\t", include_header=False)
+    # each pair's best target line (the least target name on ties)
     reads = (
-        t.sort("bits", "t", descending=[True, False])
-        .unique("q", keep="first", maintain_order=True)
-        .join(tb, on="t")
+        scan.group_by("q")
+        .agg(pl.col("t").sort_by("bits", "t", descending=[True, False]).first())
+        .join(tb.lazy(), on="t")
         .select("q", "block")
+        .collect(engine="streaming")
     )
     reads.write_csv(out / "reads.tsv", separator="\t", include_header=False)
     print(json.dumps({"blocks": len(load), "components": len(comps), "targets": len(block_of),
