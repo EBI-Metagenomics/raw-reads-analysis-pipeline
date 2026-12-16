@@ -26,6 +26,7 @@ process PFAM_PILEUP {
     def fqs = (reads instanceof List ? reads : [reads]).sort { f -> f.name }
     def mates = (1..fqs.size()).toList()
     """
+    export PYTHONFAULTHANDLER=1  # a crash in native code (exit 139) prints the Python stack to .command.err
     # each pipe's writer is waited on, so a failed gzip -dc fails the task rather than handing call a short file
     pids=()
     ${mates.collect { m -> "mkfifo r${m}.tsv && { gzip -dc ${block}/r${m}.tsv.gz > r${m}.tsv & pids+=(\$!); }" }.join('\n    ')}

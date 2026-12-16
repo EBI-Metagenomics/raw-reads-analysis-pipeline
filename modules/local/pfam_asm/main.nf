@@ -28,6 +28,8 @@ process PFAM_ASM {
     prefix = task.ext.prefix ?: "${meta.id}_pfam_asm"
     def fqs = (reads instanceof List ? reads : [reads]).sort { f -> f.name }
     """
+    # a crash in native code (exit 139) prints the Python stack to .command.err
+    export PYTHONFAULTHANDLER=1
     kfp-pileup asm ${faa} ${consensus} ${prefix} \\
         ${fqs.collect { f -> "--reads ${f}" }.join(' ')} \\
         --assignments ${recruited} \\
