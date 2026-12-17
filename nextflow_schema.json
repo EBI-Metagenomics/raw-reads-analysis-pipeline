@@ -237,11 +237,11 @@
             "minimum": 0,
             "description": "Expected mates (the gather's EM) a protein needs to stay in the pileup's reference at all; below it the protein and its map lines are left out before kfp-pileup call. The gather ran its EM over the same lines, so such proteins lost every read they had a line to. 0 keeps every protein."
         },
-        "pfam_pileup_block_mates": {
+        "pfam_pileup_block_lines": {
             "type": "number",
-            "default": 2000000,
+            "default": 24000000,
             "minimum": 1,
-            "description": "kfp-pileup call runs per block of whole target components (targets sharing reads), each block at most this many expected mates (the gather's EM). A component larger is cut at its weakest links, a pair across a cut going to both blocks and each target kept from the block that owns it; a single target larger stays whole. Each block is its own PFAM_PILEUP task."
+            "description": "kfp-pileup call runs per block of targets, each block at most this many map lines (each target weighing the lines of the pairs whose best target it is: call's time and memory follow its alignments, and lines per pair differ between samples). Targets sharing reads stay together; a component larger is cut at its weakest links, a pair across a cut going to both blocks and each target kept from the block that owns it; a single target larger stays whole. Each block is its own PFAM_PILEUP task."
         },
         "pfam_pileup_sif": {
             "type": "string",

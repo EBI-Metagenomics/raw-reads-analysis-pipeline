@@ -3,9 +3,10 @@
 
 call holds a sample's alignments in memory and runs its EM on one core (pfam-arms, Codon 2026-12-15: 181 GB and 14 h
 on ERR2984773, the smallest Zymo run). Targets that share reads are joined into components (any two sharing at least
-SHARE of the smaller one's pairs, as kfp-pileup asm does). A component of more than MAX_MATES expected mates (the
-gather's EM) is cut at its weakest links, SHARE raised within it by CUT_STEP until its pieces fit (one target heavier
-than MAX_MATES stays whole), and the pieces are packed into blocks of at most MAX_MATES. Each target is owned by one
+SHARE of the smaller one's pairs, as kfp-pileup asm does). A target weighs the map lines of the pairs whose best
+target it is, as call's time and memory follow its alignments. A component of more than MAX_LINES is cut at its
+weakest links, SHARE raised within it by CUT_STEP until its pieces fit (one target heavier
+than MAX_LINES stays whole), and the pieces are packed into blocks of at most MAX_LINES. Each target is owned by one
 block. A pair goes to the block of each of its targets, with all its lines; a block's reference takes its own targets,
 every target its pairs have lines to (the halo) and every neighbour, so a read is weighed over the same alignments,
 with the same roles, in every block it goes to, and the pileup of an owned target is the one call makes on the whole
@@ -13,8 +14,9 @@ sample. Only the EM's shares differ: a halo target is fitted on the pairs it sha
 no target line are dropped, as no target's pileup takes them.
 
 usage:
-  pfam_pileup_split.py blocks TARGET_LINES PROTEINS_TSV MAX_MATES OUT_DIR
+  pfam_pileup_split.py blocks TARGET_LINES PAIR_LINES MAX_LINES OUT_DIR
       TARGET_LINES: read<TAB>protein<TAB>bits, the map lines to targets (pfam_pileup_ref.py's targets.ids)
+      PAIR_LINES: read<TAB>lines, a mate's map lines to kept proteins, for the reads with a target line
       writes OUT_DIR/reads.tsv (pair, block; a row per block of the pair's targets), OUT_DIR/targets.tsv (protein,
       owning block) and OUT_DIR/members.tsv (protein, block: every target in a block's reference); prints JSON
   pfam_pileup_split.py refs REF_DIR SPLIT_DIR OUT_DIR
@@ -34,11 +36,11 @@ from pathlib import Path
 import polars as pl
 
 SHARE = 0.2
-CUT_STEP = 0.1  # SHARE's step when a component over MAX_MATES is cut
+CUT_STEP = 0.1  # SHARE's step when a component over MAX_LINES is cut
 JOIN_ROWS = 50_000_000  # rows of the target self-join at a time, about 1 GB
 
 
-def blocks(lines, proteins, max_mates, out):
+def blocks(lines, pair_lines, max_lines, out):
     out.mkdir(parents=True, exist_ok=True)
     # read names hashed to integers: the table is every line to a target, and a read with lines to k targets is k*k
     # rows in the self-join, so that runs on a bucket of reads at a time and its counts are summed
@@ -60,10 +62,21 @@ def blocks(lines, proteins, max_mates, out):
         .agg(pl.col("len").sum())
     )
     qt = qt.drop("part")
-    mates = dict(
-        pl.read_csv(proteins, separator="\t", schema_overrides={"protein": pl.String})
-        .select("protein", pl.col("mates").cast(pl.Float64).fill_null(0.0))
-        .iter_rows()
+    # a target's weight: the map lines (both mates, every kept protein) of the pairs whose best target it is, what
+    # call's time and memory follow (its alignments), where the gather's expected mates do not (lines per pair
+    # differ between samples)
+    lines_of = (
+        pl.scan_csv(pair_lines, separator="\t", has_header=False, new_columns=["q", "n"],
+                    schema_overrides={"q": pl.String, "n": pl.Int64})  # fmt: skip
+        .select(pl.col("q").str.replace(r"/[12]$", "").hash(seed=0), "n")
+        .group_by("q")
+        .agg(pl.col("n").sum())
+    )
+    best = scan.select(pl.col("q").hash(seed=0), "t", "bits").group_by("q").agg(
+        pl.col("t").sort_by("bits", "t", descending=[True, False]).first()
+    )
+    cost = dict(
+        best.join(lines_of, on="q").group_by("t").agg(pl.col("n").sum()).collect(engine="streaming").iter_rows()
     )
     edges = list(shared.iter_rows())
 
@@ -86,11 +99,11 @@ def blocks(lines, proteins, max_mates, out):
         return list(by.values())
 
     def weight(c):
-        return sum(mates.get(x, 0.0) for x in c)
+        return sum(cost.get(x, 0) for x in c)
 
     def cut(c, share):
-        """a component over max_mates split at its weakest links: SHARE raised within it until the pieces fit"""
-        if weight(c) <= max_mates or len(c) == 1 or share > 1.0:
+        """a component over max_lines split at its weakest links: SHARE raised within it until the pieces fit"""
+        if weight(c) <= max_lines or len(c) == 1 or share > 1.0:
             return [c]
         # ponytail: each level scans every edge, cheap next to the self-join; per-component edges if not
         return [p for g in groups(c, share) for p in cut(g, share + CUT_STEP)]
@@ -99,13 +112,13 @@ def blocks(lines, proteins, max_mates, out):
     pieces = []
     for c in comps:
         pieces += cut(c, SHARE + CUT_STEP)
-    # first fit, the heaviest piece first; one heavier than MAX_MATES is a block of its own
+    # first fit, the heaviest piece first; one heavier than MAX_LINES is a block of its own
     load, block_of = [], {}
     for c in sorted(pieces, key=lambda c: (-weight(c), min(c))):
         m = weight(c)
-        b = next((i for i, v in enumerate(load) if v + m <= max_mates), len(load))
+        b = next((i for i, v in enumerate(load) if v + m <= max_lines), len(load))
         if b == len(load):
-            load.append(0.0)
+            load.append(0)
         load[b] += m
         for x in c:
             block_of[x] = b
@@ -127,7 +140,7 @@ def blocks(lines, proteins, max_mates, out):
     print(json.dumps({
         "blocks": len(load), "components": len(comps), "pieces": len(pieces), "targets": len(block_of),
         "pairs": reads["q"].n_unique(), "pair_routes": reads.height, "halo_targets": members.height - len(block_of),
-        "max_block_mates": round(max(load, default=0.0), 1),
+        "lines": sum(cost.values()), "max_block_lines": max(load, default=0),
     }))  # fmt: skip
 
 

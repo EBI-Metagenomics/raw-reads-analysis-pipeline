@@ -531,7 +531,7 @@ workflow PIPELINE {
                         .map { _id, meta, lines, faa, proteins -> tuple(meta, lines, faa, proteins) }
                     PFAM_PILEUP_SPLIT(
                         ch_split_in, params.pfam_pileup_min_mates, params.pfam_pileup_min_neighbour,
-                        params.pfam_pileup_block_mates,
+                        params.pfam_pileup_block_lines,
                     )
                     ch_blocks = PFAM_PILEUP_SPLIT.out.blocks
                         .flatMap { meta, dirs ->

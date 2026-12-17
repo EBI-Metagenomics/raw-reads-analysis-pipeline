@@ -4,16 +4,16 @@ process PFAM_PILEUP_SPLIT {
 
     // PFAM_PILEUP's blocks (bin/pfam_pileup_split.py): the sample's pileup reference (bin/pfam_pileup_ref.py: targets
     // with at least min_mates expected mates, neighbours with at least min_neighbour), then blocks of whole target
-    // components of at most max_mates expected mates, each with its pairs' map lines. Two passes over the lines, both
-    // streamed through awk: the lines to targets, for the components and each pair's block; then each line to its
-    // pair's block (none for a pair with no target line, or for a line to another block's target)
+    // components of at most max_lines map lines (a component larger cut at its weakest links), each with its pairs'
+    // lines. Two passes over the lines, both streamed through awk: the lines to targets and each read's line count, for
+    // the components and the blocks; then each line to its pair's blocks (none for a pair with no target line)
     container "${params.pfam_pileup_sif}"
 
     input:
     tuple val(meta), path(lines, stageAs: 'map/*'), path(faa), path(proteins)
     val min_mates
     val min_neighbour
-    val max_mates
+    val max_lines
 
     output:
     tuple val(meta), path("blocks/b*", type: 'dir'), emit: blocks
@@ -35,9 +35,11 @@ process PFAM_PILEUP_SPLIT {
     # pass 1: the lines to targets (read, protein, bits), for the components and each pair's block
     set -o pipefail
     : > target_lines.tsv
-    ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v OFS='\\t' 'NR==FNR{t[\$1];next} \$2 in t {${qname}; print q, \$2, \$3}' ref/targets.ids - >> target_lines.tsv" }.join('\n    ')}
-    pfam_pileup_split.py blocks target_lines.tsv ${proteins} ${max_mates} split > ${prefix}.split.json
-    rm target_lines.tsv
+    # and each read's lines to kept proteins (a read's lines are one run), for the reads with a target line
+    ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v OFS='\\t' -v pl=pair_lines.${m}.tsv 'FILENAME==ARGV[1]{t[\$1];next} FILENAME==ARGV[2]{k[\$1];next} {${qname}} q!=cur {if (hit) print cur, n > pl; cur=q; n=0; hit=0} (\$2 in k) {n++} (\$2 in t) {hit=1; print q, \$2, \$3} END {if (hit) print cur, n > pl}' ref/targets.ids ref/keep.ids - >> target_lines.tsv" }.join('\n    ')}
+    cat pair_lines.*.tsv > pair_lines.tsv
+    pfam_pileup_split.py blocks target_lines.tsv pair_lines.tsv ${max_lines} split > ${prefix}.split.json
+    rm target_lines.tsv pair_lines*.tsv
     pfam_pileup_split.py refs ref split blocks > /dev/null
 
     # pass 2: each line to its pair's blocks (one per block of its targets), a read's lines kept together and in order (call reads them as one run);
