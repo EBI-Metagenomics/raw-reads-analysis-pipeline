@@ -38,12 +38,12 @@ process PFAM_PILEUP_SPLIT {
     ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v OFS='\\t' 'NR==FNR{t[\$1];next} \$2 in t {${qname}; print q, \$2, \$3}' ref/targets.ids - >> target_lines.tsv" }.join('\n    ')}
     pfam_pileup_split.py blocks target_lines.tsv ${proteins} ${max_mates} split > ${prefix}.split.json
     rm target_lines.tsv
-    pfam_pileup_split.py refs ref split/targets.tsv blocks > /dev/null
+    pfam_pileup_split.py refs ref split blocks > /dev/null
 
-    # pass 2: each line to its pair's block, a read's lines kept together and in order (call reads them as one run);
+    # pass 2: each line to its pair's blocks (one per block of its targets), a read's lines kept together and in order (call reads them as one run);
     # every block gets a file for every mate, empty if no line goes there
     for b in blocks/b*; do for m in ${mates.collect { _f, m -> m }.join(' ')}; do echo -n | gzip > \$b/r\$m.tsv.gz; done; done
-    ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v m=${m} 'FILENAME==ARGV[1]{rb[\$1]=\$2;next} FILENAME==ARGV[2]{tb[\$1]=\$2;next} FILENAME==ARGV[3]{k[\$1];next} {${qname}} (q in rb) && (\$2 in k) {b=rb[q]; if ((\$2 in tb) && tb[\$2]!=b) next; print | (\"gzip -1 > blocks/b\" b \"/r\" m \".tsv.gz\")}' split/reads.tsv split/targets.tsv ref/keep.ids -" }.join('\n    ')}
+    ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v m=${m} 'FILENAME==ARGV[1]{rb[\$1]=((\$1 in rb) ? rb[\$1] \" \" : \"\") \$2;next} FILENAME==ARGV[2]{k[\$1];next} {${qname}} (q in rb) && (\$2 in k) {n=split(rb[q], bs, \" \"); for (i=1; i<=n; i++) print | (\"gzip -1 > blocks/b\" bs[i] \"/r\" m \".tsv.gz\")}' split/reads.tsv ref/keep.ids -" }.join('\n    ')}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

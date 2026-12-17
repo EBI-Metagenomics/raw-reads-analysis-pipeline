@@ -241,7 +241,7 @@
             "type": "number",
             "default": 2000000,
             "minimum": 1,
-            "description": "kfp-pileup call runs per block of whole target components (targets sharing reads), each block at most this many expected mates (the gather's EM; a component larger is a block of its own), each block its own PFAM_PILEUP task."
+            "description": "kfp-pileup call runs per block of whole target components (targets sharing reads), each block at most this many expected mates (the gather's EM). A component larger is cut at its weakest links, a pair across a cut going to both blocks and each target kept from the block that owns it; a single target larger stays whole. Each block is its own PFAM_PILEUP task."
         },
         "pfam_pileup_sif": {
             "type": "string",

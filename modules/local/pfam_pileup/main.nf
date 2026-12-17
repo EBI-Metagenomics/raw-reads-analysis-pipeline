@@ -36,6 +36,7 @@ process PFAM_PILEUP {
         --stats ${prefix}/stats.json \\
         ${args} > counts.json
     mv counts.json ${prefix}/counts.json
+    cp ${block}/owned.ids ${prefix}/  # the targets merge keeps from this block
     for p in "\${pids[@]}"; do wait "\$p"; done
     rm -f ${mates.collect { m -> "r${m}.tsv" }.join(' ')}
     ${fqs.size() == 1 ? "rm -f ${prefix}/recruited_2.fq.gz" : ''}
