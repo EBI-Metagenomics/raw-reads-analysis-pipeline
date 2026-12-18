@@ -43,9 +43,12 @@ process PFAM_PILEUP_SPLIT {
     pfam_pileup_split.py refs ref split blocks > /dev/null
 
     # pass 2: each line to its pair's blocks (one per block of its targets), a read's lines kept together and in order (call reads them as one run);
-    # every block gets a file for every mate, empty if no line goes there
+    # every block gets a file for every mate, empty if no line goes there; lines.txt, the block's lines (its alignments
+    # in call), sizes PFAM_PILEUP's memory
     for b in blocks/b*; do for m in ${mates.collect { _f, m -> m }.join(' ')}; do echo -n | gzip > \$b/r\$m.tsv.gz; done; done
-    ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v m=${m} 'FILENAME==ARGV[1]{rb[\$1]=((\$1 in rb) ? rb[\$1] \" \" : \"\") \$2;next} FILENAME==ARGV[2]{k[\$1];next} {${qname}} (q in rb) && (\$2 in k) {n=split(rb[q], bs, \" \"); for (i=1; i<=n; i++) print | (\"gzip -1 > blocks/b\" bs[i] \"/r\" m \".tsv.gz\")}' split/reads.tsv ref/keep.ids -" }.join('\n    ')}
+    ${mates.collect { f, m -> "gzip -dc ${f} | awk -F'\\t' -v m=${m} 'FILENAME==ARGV[1]{rb[\$1]=((\$1 in rb) ? rb[\$1] \" \" : \"\") \$2;next} FILENAME==ARGV[2]{k[\$1];next} {${qname}} (q in rb) && (\$2 in k) {n=split(rb[q], bs, \" \"); for (i=1; i<=n; i++) {print | (\"gzip -1 > blocks/b\" bs[i] \"/r\" m \".tsv.gz\"); c[bs[i]]++}} END {for (b in c) print c[b] > (\"blocks/b\" b \"/lines.\" m)}' split/reads.tsv ref/keep.ids -" }.join('\n    ')}
+
+    for b in blocks/b*; do cat \$b/lines.* 2>/dev/null | awk '{s += \$1} END {print s + 0}' > \$b/lines.txt; rm -f \$b/lines.[0-9]*; done
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -57,6 +60,7 @@ process PFAM_PILEUP_SPLIT {
     prefix = task.ext.prefix ?: "${meta.id}_pfam_pileup"
     """
     mkdir -p blocks/b0
+    echo 0 > blocks/b0/lines.txt
     touch ${prefix}.ref.json ${prefix}.split.json
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

@@ -536,7 +536,9 @@ workflow PIPELINE {
                     ch_blocks = PFAM_PILEUP_SPLIT.out.blocks
                         .flatMap { meta, dirs ->
                             def ds = dirs instanceof List ? dirs : [dirs]
-                            ds.collect { d -> tuple(meta.id, meta + [block: d.name.substring(1) as int, blocks: ds.size()], d) }
+                            // lines: the block's map lines (its alignments in call), for PFAM_PILEUP's memory
+                            ds.collect { d -> tuple(meta.id, meta + [block: d.name.substring(1) as int, blocks: ds.size(),
+                                                                     lines: d.resolve('lines.txt').text.trim() as long], d) }
                         }
                         .combine(clean_reads.map { meta, reads -> tuple(meta.id, reads) }, by: 0)
                         .map { _id, meta, block, reads -> tuple(meta, block, reads) }
