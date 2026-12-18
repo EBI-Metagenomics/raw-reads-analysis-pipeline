@@ -27,11 +27,14 @@ process PFAM_MOLPILE {
     def map_args = task.ext.map_args ?: '--secondary=yes -N 5'
     prefix = task.ext.prefix ?: "${meta.id}_pfam_molpile"
     def fqs = (reads instanceof List ? reads : [reads]).sort { f -> f.name }
+    def sort_mb = task.memory ? (task.memory.toMega() * 0.4) as long : 2048
     // molpile reads one target at a time: the header, then the records sorted by target name (column 3)
     """
     minimap2 -ax sr ${map_args} -t ${task.cpus} ${consensus} ${fqs.join(' ')} -o unsorted.sam
     awk '/^@/' unsorted.sam > sorted.sam
-    awk '!/^@/' unsorted.sam | LC_ALL=C sort -s -t\$'\\t' -k3,3 -S 50% --parallel=${task.cpus} -T . >> sorted.sam || true
+    # sort's buffer from the task's memory: -S 50% is half the node's, past the task's limit on a deep sample, and the
+    # sort's failure then left molpile a header alone (no targets, no haplotypes: pfam-arms, 5 of 11 samples)
+    awk '!/^@/' unsorted.sam | LC_ALL=C sort -s -t\$'\\t' -k3,3 -S ${sort_mb}M --parallel=${task.cpus} -T . >> sorted.sam
     rm unsorted.sam
     molpile ${consensus} sorted.sam ${prefix} --threads ${task.cpus} ${args}
     rm sorted.sam
